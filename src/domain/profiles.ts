@@ -206,7 +206,8 @@ export function resolveSliceSettings(
     pauseLift: print.pauseLift,
     floorPattern: print.floorPattern,
     floorAngle: print.floorAngle,
-    textureFadeIn: print.textureFadeIn,
+    // the fade-in above the floor is no longer offered: textures start right at the floor
+    textureFadeIn: 0,
     segLen: print.segLen,
     textures,
   };

@@ -11,6 +11,15 @@ import { newTexture, uid } from '../domain/print';
 import { useUnitsStore } from '../store/unitsStore';
 import { useModelStore } from '../store/modelStore';
 
+/**
+ * The top a new model starts with: open lines for an STL (its top is often not flat), closed
+ * curves (as sliced) for drawn shapes and the examples.
+ */
+function startTop(source: 'stl' | 'design'): void {
+  const topCurves = source === 'stl' ? 'open' : 'closed';
+  useSettingsStore.setState((s) => ({ print: { ...s.print, topCurves } }));
+}
+
 export async function loadStlFile(file: File): Promise<void> {
   const { setModel, setError } = useModelStore.getState();
   try {
@@ -21,7 +30,10 @@ export async function loadStlFile(file: File): Promise<void> {
     const guess = guessUnits(b, printer.buildDiameter, printer.buildHeight);
     // not plausible in millimetres: ask which units the file uses, suggesting the likeliest
     if (guess.ask) useUnitsStore.getState().ask({ raw, name, guess, dims: [b.x, b.y, b.z] });
-    else setModel(raw, name);
+    else {
+      startTop('stl');
+      setModel(raw, name);
+    }
   } catch (err) {
     setError(`Could not read STL: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -29,6 +41,7 @@ export async function loadStlFile(file: File): Promise<void> {
 
 /** Switch to the design tool (creates a default design the first time). */
 export function newShape(): void {
+  startTop('design');
   useModelStore.getState().setSource('design');
   useLayoutStore.getState().showPanel('model');
 }
@@ -38,6 +51,7 @@ export function confirmUnits(factor: number): void {
   const p = useUnitsStore.getState().pending;
   if (!p) return;
   useUnitsStore.getState().clear();
+  startTop('stl');
   useModelStore.getState().setModel(scaleMesh(p.raw, factor), p.name);
 }
 
@@ -45,6 +59,7 @@ export function loadSample(key: string): void {
   const sample = SAMPLES[key];
   if (!sample) return;
   if (!sample.design) {
+    startTop('design'); // the examples are drawn shapes: closed curves
     useModelStore.getState().setModel(sample.make(), sample.slug);
     return;
   }
@@ -53,7 +68,8 @@ export function loadSample(key: string): void {
   const textures = sample.design.textures.map((t) => ({ ...newTexture(t.type), ...t, id: uid() }));
   useSettingsStore.setState((s) => ({
     textures,
-    print: { ...s.print, ...sample.design?.print },
+    // examples start with the top as sliced (closed curves) unless the example says otherwise
+    print: { ...s.print, topCurves: 'closed', ...sample.design?.print },
   }));
   // painted masks that belong to the sample
   const masks: Record<string, Mask> = {};
@@ -63,4 +79,11 @@ export function loadSample(key: string): void {
     if (id && data.length === MASK_W * MASK_H) masks[id] = { width: MASK_W, height: MASK_H, data };
   }
   useMaskStore.getState().replaceAll(masks);
+}
+
+/** Switch between the STL and the drawn shape; the top setting follows the source. */
+export function switchSource(source: 'stl' | 'design'): void {
+  if (useModelStore.getState().source === source) return;
+  startTop(source);
+  useModelStore.getState().setSource(source);
 }

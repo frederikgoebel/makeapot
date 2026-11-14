@@ -1,6 +1,7 @@
 import { curvatureAt } from '../geometry/contour';
 import { angleU } from '../textures/mask';
 import {
+  resetTextureCache,
   blobLift,
   dwellSeconds,
   needsCurvature,
@@ -19,6 +20,7 @@ const MIN_SPEED = 5;
 
 /** Wall: a continuous spiral (or stacked rings) with textures applied along the normals. */
 export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void {
+  resetTextureCache();
   const { rings, N, layers: L, zmax } = set;
   const h = s.layerHeight;
   const F = floorInsideLayers(s);
@@ -101,7 +103,8 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
     let overhang = 0;
     if (prev && feature === FEATURE_WALL && !Number.isNaN(prev[2 * kk])) {
       const out = (x - prev[2 * kk]) * nx + (y - prev[2 * kk + 1]) * ny;
-      overhang = Math.max(0, (Math.atan2(out, h) * 180) / Math.PI);
+      // a single bead has open space on both sides: leaning in hangs over the inside
+      overhang = (Math.atan2(Math.abs(out), h) * 180) / Math.PI;
     }
     cur[2 * kk] = x;
     cur[2 * kk + 1] = y;

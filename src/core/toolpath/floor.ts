@@ -113,7 +113,7 @@ class FloorOffsets {
     this.poly = outline.map(([x, y]) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) }));
   }
   /** Loops (closed polygons, first point not repeated) at `d` mm inside the outline. */
-  at(d: number): Pt[][] {
+  at(d: number, minArea = 0.5): Pt[][] {
     const co = new ClipperLib.ClipperOffset(2, 0.02 * SCALE);
     co.AddPath(this.poly, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
     const out: { X: number; Y: number }[][] = [];
@@ -121,7 +121,7 @@ class FloorOffsets {
     return out
       .map((p) => p.map((q): Pt => [q.X / SCALE, q.Y / SCALE]))
       .map((p) => (area(p) < 0 ? p.reverse() : p)) // all counter-clockwise, like the walls
-      .filter((p) => p.length > 2 && Math.abs(area(p)) > d * d * 0.25);
+      .filter((p) => p.length > 2 && Math.abs(area(p)) > minArea);
   }
 }
 
@@ -152,13 +152,69 @@ function convexHull(pts: Pt[]): Pt[] {
   return lower.slice(0, -1).concat(upper.slice(0, -1));
 }
 
-/** All concentric levels: level i holds the loops at i line spacings inside the contour. */
+type CPath = { X: number; Y: number }[];
+const toPaths = (loops: Pt[][]): CPath[] =>
+  loops.map((p) => p.map(([x, y]) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) })));
+
+/**
+ * The parts deeper than `d + spacing / 2` that the next level (at `d + spacing`, one bead wide
+ * each side) does not reach: arms that collapse between two levels, the middle of a shape.
+ */
+function uncovered(offsets: FloorOffsets, d: number, spacing: number): Pt[][] {
+  const deep = toPaths(offsets.at(d + spacing / 2, 0));
+  if (!deep.length) return [];
+  const clip = new ClipperLib.Clipper();
+  clip.AddPaths(deep, ClipperLib.PolyType.ptSubject, true);
+  const next = toPaths(offsets.at(d + spacing, 0));
+  if (next.length) {
+    const co = new ClipperLib.ClipperOffset(2, 0.02 * SCALE);
+    co.AddPaths(next, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+    const covered: CPath[] = [];
+    co.Execute(covered, (spacing / 2) * SCALE);
+    clip.AddPaths(covered, ClipperLib.PolyType.ptClip, true);
+  }
+  const res: CPath[] = [];
+  clip.Execute(
+    ClipperLib.ClipType.ctDifference,
+    res,
+    ClipperLib.PolyFillType.pftNonZero,
+    ClipperLib.PolyFillType.pftNonZero,
+  );
+  return res
+    .map((p) => p.map((q): Pt => [q.X / SCALE, q.Y / SCALE]))
+    .filter((p) => p.length > 2 && Math.abs(area(p)) > 0.15 * spacing * spacing);
+}
+
+/** A loop through the middle of a thin leftover piece (its deepest inset, just short of vanishing). */
+function coreLoops(piece: Pt[], spacing: number): Pt[][] {
+  const o = new FloorOffsets(area(piece) < 0 ? [...piece].reverse() : piece);
+  let lo = 0;
+  let hi = spacing * 2;
+  for (let k = 0; k < 12; k++) {
+    const mid = (lo + hi) / 2;
+    if (o.at(mid, 0).length) lo = mid;
+    else hi = mid;
+  }
+  const core = o.at(lo * 0.98, 0);
+  return core.length ? core : [];
+}
+
+/** All concentric levels: level i holds the loops at i + 1 line spacings inside the contour. */
 function insetLoops(offsets: FloorOffsets, spacing: number): Pt[][][] {
   const levels: Pt[][][] = [];
   for (let i = 1; i < 600; i++) {
     const loops = offsets.at(spacing * i);
     if (!loops.length) break;
     levels.push(loops);
+  }
+  // Whatever the regular levels leave empty (collapsing arms, the middle) gets a loop of its own.
+  for (let i = 0; i <= levels.length; i++) {
+    const pieces = uncovered(offsets, spacing * i, spacing);
+    const extra = pieces.flatMap((pc) => coreLoops(pc, spacing));
+    if (!extra.length) continue;
+    const k = Math.max(0, Math.min(i - 1, levels.length - 1));
+    if (levels.length) levels[k] = levels[k].concat(extra);
+    else levels.push(extra);
   }
   return levels;
 }

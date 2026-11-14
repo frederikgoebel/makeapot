@@ -1,6 +1,7 @@
 import type { TextureLayer } from '../types';
-import { curveAt, type CurvePoint } from './curve';
+import { curveAt, curveFast, type CurvePoint } from './curve';
 import { sampleImage, sampleMask } from './mask';
+import { placedUV } from './placement';
 import { patternMask } from './noise';
 
 export interface TexCtx {
@@ -84,22 +85,17 @@ function maskValue(l: TextureLayer, c: TexCtx): number {
   return m;
 }
 
-const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
-
 /** Decal value 0..1 at this point (image placed on the surface, in mm); -1 outside the picture. */
 function decalValue(l: TextureLayer, c: TexCtx): number {
-  if (!l.image || l.width <= 0 || l.hgt <= 0) return -1;
-  const s = wrapPi(c.ang - (l.angle * Math.PI) / 180) * c.rad;
-  const dz = c.z - l.zc;
-  const r = (-l.rot * Math.PI) / 180;
-  const u = (s * Math.cos(r) - dz * Math.sin(r)) / l.width + 0.5;
-  const v = (s * Math.sin(r) + dz * Math.cos(r)) / l.hgt + 0.5;
-  if (u < 0 || u > 1 || v < 0 || v > 1) return -1;
-  const g = sampleImage(l.image, u, v);
+  if (!l.image) return -1;
+  const uv = placedUV(l, c.ang, c.rad, c.z);
+  if (!uv) return -1;
+  const g = sampleImage(l.image, uv[0], uv[1]);
   return l.invert ? 1 - g : g;
 }
 
 function blendInto(off: number, value: number, m: number, blend: TextureLayer['blend']): number {
+  // 'clip' adds, weighted by the layer above (already in m)
   if (blend === 'max') return off + (Math.max(off, value) - off) * m;
   if (blend === 'replace') return off + (value - off) * m;
   return off + value * m;
@@ -130,23 +126,29 @@ function curveCentroid(points: CurvePoint[] | undefined): number {
  * its height and its offset around the object, so the fades and the mask can be judged once for
  * the whole outdent instead of point by point.
  */
-function ledgeCell(l: TextureLayer, c: TexCtx): { value: number; zc: number; du: number } | null {
+function ledgeCell(
+  l: TextureLayer,
+  c: TexCtx,
+): { value: number; zc: number; du: number; cell: number } | null {
   const zf = (l.from / 100) * c.H;
   const zt = (l.to / 100) * c.H;
   if (zt <= zf) return null;
   const n = Math.max(1, Math.round((zt - zf) / Math.max(l.wavelength, 0.1)));
   const s = Math.min(n - 1e-9, Math.max(0, ((c.z - zf) / (zt - zf)) * n));
   const k = Math.floor(s);
-  const along = curveAt(l.curveV, s - k);
+  const along = curveFast(l.curveV, s - k);
   // each repeat in height is turned a little further around the object
   const u = c.u + (k * (l.rotStep ?? 0)) / 360;
   const cnt = Math.max(1, l.count);
-  const f = (u * cnt) % 1;
+  const uc = u * cnt;
+  const f = uc % 1;
   const fr = f < 0 ? f + 1 : f;
+  const around = Math.floor(uc) % cnt;
   return {
-    value: along * curveAt(l.curveA, fr),
+    value: along * curveFast(l.curveA, fr),
     zc: zf + ((k + curveCentroid(l.curveV)) / n) * (zt - zf),
     du: (curveCentroid(l.curveA) - fr) / cnt,
+    cell: k * cnt + (around < 0 ? around + cnt : around),
   };
 }
 
@@ -180,64 +182,129 @@ function slingValue(l: TextureLayer, c: TexCtx): number {
   return Math.max(0, 1 - Math.abs(arc) / (l.width / 2));
 }
 
+/** Strength of every outdent already worked out in this slice, per layer and outdent. */
+let cellCache = new WeakMap<TextureLayer, Map<number, number>>();
+
+/** Forget the per-outdent values: call before evaluating a new wall (settings may have changed). */
+export function resetTextureCache(): void {
+  cellCache = new WeakMap();
+}
+
 /** Total radial offset (mm, along the outward normal) from all non-twist layers.
  * Layers are applied in list order like image layers: each one blends onto the result so far,
  * weighted by its height range and its (painted, grayscale) mask.
  */
 export function radialOffset(layers: TextureLayer[], c: TexCtx): number {
-  const gate = c.fadeIn > 0 ? smooth((c.z - c.zStart) / c.fadeIn) : c.z >= c.zStart ? 1 : 0;
+  const gate = fadeGate(c);
   if (gate === 0) return 0;
   let off = 0;
-  for (const l of layers) {
-    if (!l.enabled || l.type === 'twist' || l.type === 'blobs' || l.type === 'flow') continue;
-    if (l.type === 'ledge') {
-      // an outdent is one piece: the height range, the fade-in and the mask are taken at its
-      // middle, so the whole outdent gets the same strength instead of being cut up by them
-      const cell = ledgeCell(l, c);
-      if (!cell || cell.value === 0) continue;
-      const cc = atOutdentCentre(c, cell.zc, cell.du);
-      let m = heightMask(l, cc.z, cc.H);
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    if (!l.enabled || !isOffset(l)) continue;
+    const t = offsetTerms(l, c, gate);
+    if (!t) continue;
+    const value = t[0];
+    let m = t[1];
+    if (l.blend === 'clip') {
+      m *= strengthAbove(layers, i, c);
       if (m === 0) continue;
-      m *= maskValue(l, cc);
-      if (m === 0) continue;
-      const g = c.fadeIn > 0 ? smooth((cc.z - c.zStart) / c.fadeIn) : cc.z >= c.zStart ? 1 : 0;
-      off = blendInto(off, l.amplitude * cell.value, m * (g / gate), l.blend);
-      continue;
     }
-    let m = heightMask(l, c.z, c.H);
-    if (m === 0) continue;
-    m *= maskValue(l, c);
-    if (m === 0) continue;
-    if (l.type === 'sling') {
-      const value = l.amplitude * slingValue(l, c);
-      if (value === 0) continue;
-      off = blendInto(off, value, m, l.blend);
-      continue;
-    }
-    const phase = l.count * c.t + (l.wavelength > 0 ? c.z / l.wavelength : 0);
-    let v = 0;
-    switch (l.type) {
-      case 'fuzzy': {
-        v = valueNoise(l.seed, c.arc / fuzzySize(l));
-        break;
-      }
-      case 'wave':
-        v = Math.sin(TAU * phase);
-        break;
-      case 'zigzag':
-        v = tri(phase);
-        break;
-      case 'ribs':
-        v = 2 * Math.sqrt(Math.abs(Math.sin(Math.PI * phase))) - 1;
-        break;
-      case 'decal':
-        v = decalValue(l, c);
-        if (v < 0) continue;
-        break;
-    }
-    off = blendInto(off, l.amplitude * v, m, l.blend);
+    off = blendInto(off, value, m, l.blend);
   }
   return off * gate;
+}
+
+const fadeGate = (c: TexCtx) =>
+  c.fadeIn > 0 ? smooth((c.z - c.zStart) / c.fadeIn) : c.z >= c.zStart ? 1 : 0;
+
+/** Layers that push the wall in or out (the others twist it, stand still or change the flow). */
+const isOffset = (l: TextureLayer) => l.type !== 'twist' && l.type !== 'blobs' && l.type !== 'flow';
+
+/**
+ * One offset layer at a point: its offset in mm and its weight (height range x masks; for an
+ * outdent judged at the outdent's centre). Null where it does nothing.
+ */
+function offsetTerms(l: TextureLayer, c: TexCtx, gate: number): [number, number] | null {
+  if (l.type === 'ledge') {
+    // an outdent is one piece: the height range, the fade-in and the mask are taken at its
+    // middle, so the whole outdent gets the same strength instead of being cut up by them
+    const cell = ledgeCell(l, c);
+    if (!cell || cell.value === 0) return null;
+    // the same for every point of the outdent: worked out once per outdent (except for a
+    // curvature mask, which looks at the point's own contour)
+    const perPoint = l.maskPattern?.kind === 'curvature';
+    let cells = perPoint ? undefined : cellCache.get(l);
+    let mg = cells?.get(cell.cell);
+    if (mg === undefined) {
+      const cc = atOutdentCentre(c, cell.zc, cell.du);
+      mg = heightMask(l, cc.z, cc.H);
+      if (mg !== 0) mg *= maskValue(l, cc);
+      if (mg !== 0) mg *= fadeGate({ ...c, z: cc.z });
+      if (!perPoint) {
+        if (!cells) cellCache.set(l, (cells = new Map()));
+        cells.set(cell.cell, mg);
+      }
+    }
+    if (mg === 0) return null;
+    return [l.amplitude * cell.value, mg / gate];
+  }
+  let m = heightMask(l, c.z, c.H);
+  if (m === 0) return null;
+  m *= maskValue(l, c);
+  if (m === 0) return null;
+  if (l.type === 'sling') {
+    const value = l.amplitude * slingValue(l, c);
+    return value === 0 ? null : [value, m];
+  }
+  const phase = l.count * c.t + (l.wavelength > 0 ? c.z / l.wavelength : 0);
+  let v = 0;
+  switch (l.type) {
+    case 'fuzzy':
+      v = valueNoise(l.seed, c.arc / fuzzySize(l));
+      break;
+    case 'wave':
+      v = Math.sin(TAU * phase);
+      break;
+    case 'zigzag':
+      v = tri(phase);
+      break;
+    case 'ribs':
+      v = 2 * Math.sqrt(Math.abs(Math.sin(Math.PI * phase))) - 1;
+      break;
+    case 'decal':
+      v = decalValue(l, c);
+      if (v < 0) return null;
+      break;
+  }
+  return [l.amplitude * v, m];
+}
+
+/**
+ * How much layer i is "there" at this point, 0..1: for a layer that pushes the wall, its
+ * offset relative to its full amplitude times its weight; for blobs and flow their height range
+ * and masks; for a twist its height range. A layer set to "mask by layer above" is itself only
+ * there where the layer above it is.
+ */
+function layerStrength(layers: TextureLayer[], i: number, c: TexCtx): number {
+  const l = layers[i];
+  let st: number;
+  if (l.type === 'twist') st = heightMask(l, c.z, c.H);
+  else if (l.type === 'blobs' || l.type === 'flow') {
+    st = heightMask(l, c.z, c.H);
+    if (st > 0) st *= maskValue(l, c);
+  } else {
+    const gate = fadeGate(c) || 1;
+    const t = offsetTerms(l, c, gate);
+    st = t && l.amplitude !== 0 ? Math.min(1, Math.abs(t[0] / l.amplitude)) * Math.min(1, t[1]) : 0;
+  }
+  if (st > 0 && l.blend === 'clip') st *= strengthAbove(layers, i, c);
+  return st;
+}
+
+/** Strength of the nearest enabled layer above layer i (earlier in the list); 0 if none. */
+function strengthAbove(layers: TextureLayer[], i: number, c: TexCtx): number {
+  for (let j = i - 1; j >= 0; j--) if (layers[j].enabled) return layerStrength(layers, j, c);
+  return 0;
 }
 
 /** Twist angle in radians at height z. */
@@ -269,12 +336,14 @@ export function dwellSeconds(
   if (c.z < c.zStart) return 0;
   const gate = c.fadeIn > 0 ? smooth((c.z - c.zStart) / c.fadeIn) : 1;
   let total = 0;
-  for (const l of layers) {
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
     if (!l.enabled || l.type !== 'blobs' || l.count < 1 || l.amplitude <= 0) continue;
     // the dwell time scales with everything that fades the effect: the height range and its
     // soft edges, the start fade-in, and the painted mask (a half-painted spot gets half the dwell)
     let m = heightMask(l, c.z, c.H) * gate;
     m *= maskValue(l, c);
+    if (m > 0 && l.blend === 'clip') m *= strengthAbove(layers, i, c);
     if (l.amplitude * m < 0.02) continue;
     const every = l.wavelength > 0 ? Math.max(1, Math.round(l.wavelength / layerHeight)) : 1;
     const layer = Math.floor(c.z / layerHeight + 1e-6);
@@ -302,11 +371,13 @@ export function flowFactor(layers: TextureLayer[], c: TexCtx): number {
   if (c.z < c.zStart) return 1;
   const gate = c.fadeIn > 0 ? smooth((c.z - c.zStart) / c.fadeIn) : 1;
   let f = 1;
-  for (const l of layers) {
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
     if (!l.enabled || l.type !== 'flow' || l.amplitude === 0) continue;
     let m = heightMask(l, c.z, c.H) * gate;
     if (m === 0) continue;
     m *= maskValue(l, c);
+    if (m > 0 && l.blend === 'clip') m *= strengthAbove(layers, i, c);
     if (m === 0) continue;
     const wavy = l.count > 0 || l.wavelength > 0;
     const v = wavy

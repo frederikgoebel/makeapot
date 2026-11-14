@@ -1,3 +1,4 @@
+import { useSectionStore } from '../../store/sectionStore';
 import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import styles from './controls.module.css';
 
@@ -28,8 +29,15 @@ export function Section({
   defaultOpen?: boolean;
   children: ReactNode;
 }) {
+  // the open state lives in a store, so it survives switching tabs (the panel is unmounted then)
+  const open = useSectionStore((s) => s.open[title] ?? defaultOpen);
+  const setOpen = useSectionStore((s) => s.setOpen);
   return (
-    <details className={styles.section} open={defaultOpen}>
+    <details
+      className={styles.section}
+      open={open}
+      onToggle={(e) => setOpen(title, e.currentTarget.open)}
+    >
       <summary>{title}</summary>
       <div className={styles.sectionBody}>{children}</div>
     </details>

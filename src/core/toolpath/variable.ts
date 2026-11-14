@@ -1,5 +1,6 @@
 import { angleU } from '../textures/mask';
 import {
+  resetTextureCache,
   dwellSeconds,
   needsCurvature,
   flowFactor,
@@ -135,6 +136,7 @@ function rimHeights(
  * e.g. CurviSlicer and QuickCurve; here the slicing surface is a simple height field.)
  */
 export function addVariableWall(path: PathBuilder, set: RingSet, s: SliceSettings): string[] {
+  resetTextureCache();
   const { rings, N, layers: L, zmax } = set;
   const warnings: string[] = [];
   const h = s.layerHeight;
@@ -262,7 +264,8 @@ export function addVariableWall(path: PathBuilder, set: RingSet, s: SliceSetting
     let overhang = 0;
     if (useOverhang && feature === FEATURE_WALL && !Number.isNaN(prev[2 * bb])) {
       const out = (x - prev[2 * bb]) * nx + (y - prev[2 * bb + 1]) * ny;
-      overhang = Math.max(0, (Math.atan2(out, th) * 180) / Math.PI);
+      // a single bead has open space on both sides: leaning in hangs over the inside
+      overhang = (Math.atan2(Math.abs(out), th) * 180) / Math.PI;
     }
     prev[2 * bb] = x;
     prev[2 * bb + 1] = y;

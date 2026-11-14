@@ -3,7 +3,7 @@ import { exportAllProfiles, importProfileFile } from '../../actions/profileActio
 import { PROFILE_KINDS, type ProfileKind } from '../../domain/profiles';
 import { useActiveProfile, useBeadSummary } from '../../hooks/useProfiles';
 import { useSettingsStore } from '../../store/settingsStore';
-import { resetEverything } from '../../actions/profileActions';
+import { resetPrintSettings } from '../../actions/profileActions';
 import { confirmDialog } from '../../store/confirmStore';
 import { useLayoutStore } from '../../store/layoutStore';
 import { Button, Section } from '../ui/controls';
@@ -68,14 +68,14 @@ function ActiveSetup({ onEdit }: { onEdit: (kind: ProfileKind) => void }) {
         <Button
           small
           onClick={exportAllProfiles}
-          title="Save all the printer, nozzle and clay profiles you made as one JSON file"
+          title="Save all the printer, nozzle and clay profiles you made as one JSON file. The three profiles in use also travel inside every project you download, so a project opens with the same setup."
         >
           Export profiles
         </Button>
         <label
           className={styles.fileBtn}
           htmlFor={fileId}
-          title="Add profiles from a JSON file made by “Export profiles”"
+          title="Add profiles from a JSON file made by “Export profiles” (profiles are plain JSON files)"
         >
           Import profiles…
         </label>
@@ -92,10 +92,6 @@ function ActiveSetup({ onEdit }: { onEdit: (kind: ProfileKind) => void }) {
         />
       </div>
       {message && <p className={styles.hint}>{message}</p>}
-      <p className={styles.hint}>
-        Profiles are plain JSON files. The three profiles in use also travel inside every project
-        you download, so a project opens with the same setup.
-      </p>
     </Section>
   );
 }
@@ -116,31 +112,27 @@ export function ProfilesTab() {
             small
             onClick={() =>
               void confirmDialog({
-                title: 'Reset everything?',
+                title: 'Reset print settings?',
                 message: [
-                  'Your own profiles are removed, the print settings go back to the defaults, and all textures with their painted masks and decals are removed. The model is kept.',
+                  'The print settings (mode, path, top layers, floor, walls) go back to the defaults. Profiles, the model, the textures and their painted masks and images are kept.',
                 ],
-                confirmLabel: 'Reset everything',
+                confirmLabel: 'Reset print settings',
                 danger: true,
               }).then((ok) => {
                 if (!ok) return;
-                resetEverything();
-                setMessage('Everything is back to the defaults.');
+                resetPrintSettings();
+                setMessage('The print settings are back to the defaults.');
               })
             }
-            title="Built-in profiles only, default print settings, no textures"
+            title="Default print settings; profiles, textures and painted masks stay"
           >
-            Reset all
+            Reset print settings
           </Button>
           <Button small onClick={resetLayout} title="Put the panels back where they started">
             Reset panel layout
           </Button>
         </div>
         {message && <p className={styles.hint}>{message}</p>}
-        <p className={styles.hint}>
-          “Reset all” removes your own profiles, restores the print settings and removes all
-          textures with their painted masks and decals. The model is kept.
-        </p>
       </Section>
     </>
   );

@@ -87,9 +87,9 @@
   left: 12px;
   right: 330px;
   display: flex;
-  gap: 14px;
-  align-items: center;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   width: fit-content;
   max-width: calc(100% - 340px);
   background: var(--blur);
@@ -245,9 +245,6 @@
   margin-top: 6px;
 }
 .paintBadge {
-  position: absolute;
-  top: 60px;
-  left: 12px;
   background: color-mix(in srgb, var(--paint) 22%, var(--panel));
   border: 1px solid var(--paint);
   border-radius: var(--radius);
@@ -399,4 +396,49 @@
   border-radius: 50%;
   background: #4fd8ff;
   margin-right: 2px;
+}
+
+/* options of the current view, inside the view box below the view buttons */
+.viewOpts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.viewOpts:empty {
+  display: none;
+}
+.colorModes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.colorModes button {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--dim);
+  padding: 2px 9px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.colorModes button:hover:not(.modeOn) {
+  color: var(--text);
+  border-color: var(--dim);
+}
+.colorModes .modeOn {
+  color: var(--text);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-left: 4px;
 }

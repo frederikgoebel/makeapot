@@ -33,7 +33,6 @@ export default function App() {
   const modelError = useModelStore((s) => s.error);
   const busy = useSliceStore((s) => s.status === 'busy');
   const unitsPending = useUnitsStore((s) => s.pending !== null);
-  const paintId = useUiStore((s) => s.paint.textureId);
   const texturesVisible = useTexturesPanelVisible();
   // painting belongs to the Textures panel: leave it when another panel takes its place
   useEffect(() => {
@@ -101,7 +100,6 @@ export default function App() {
             <Viewport mesh={mesh} />
           </div>
           <ViewBar />
-          {paintId && <div className={styles.paintBadge}>Painting mask: drag on the model</div>}
           <StatsCard meshRadius={meshRadius} />
           {busy && <div className={styles.badge}>Slicing…</div>}
           {modelError && (

@@ -15,6 +15,8 @@ export interface ShapeSection {
   verts: Vec[];
   /** fillet radius at every corner, mm (0 = sharp) */
   corner: number;
+  /** per-point fillet radius (same order as `verts`), when the corners differ; else `corner` */
+  corners?: number[] | null;
   /** when set the section is a perfect circle (verts are kept for switching back) */
   circle: { cx: number; cy: number; r: number } | null;
   /** this layer's rotation about its centre, degrees (blends smoothly between sections) */
@@ -38,6 +40,39 @@ export function regularPolygon(sides: number, radius: number, cx = 0, cy = 0, ro
     const a = rot + (i / n) * Math.PI * 2;
     return [cx + radius * Math.cos(a), cy + radius * Math.sin(a)];
   });
+}
+
+/** Fillet radius at point i of a section. */
+export const cornerAt = (s: Pick<ShapeSection, 'corner' | 'corners'>, i: number): number =>
+  s.corners?.[i] ?? s.corner;
+
+/** True when the points of a section have different corner radii. */
+export const cornersMixed = (s: Pick<ShapeSection, 'corner' | 'corners' | 'verts'>): boolean =>
+  !!s.corners && s.verts.some((_, i) => cornerAt(s, i) !== cornerAt(s, 0));
+
+/** Set the corner radius of one point (the others keep theirs). */
+export function setCornerAt(s: ShapeSection, i: number, r: number): ShapeSection {
+  const corners = s.verts.map((_, k) => (k === i ? r : cornerAt(s, k)));
+  return { ...s, corners };
+}
+
+/** Insert a point after index i (it gets the radius of its neighbour). */
+export function insertVert(s: ShapeSection, i: number, v: Vec): ShapeSection {
+  const verts = s.verts.map((q): Vec => [q[0], q[1]]);
+  verts.splice(i + 1, 0, v);
+  if (!s.corners) return { ...s, verts };
+  const corners = [...s.corners];
+  corners.splice(i + 1, 0, cornerAt(s, i));
+  return { ...s, verts, corners };
+}
+
+/** Remove point i. */
+export function removeVert(s: ShapeSection, i: number): ShapeSection {
+  return {
+    ...s,
+    verts: s.verts.filter((_, k) => k !== i),
+    corners: s.corners ? s.corners.filter((_, k) => k !== i) : s.corners,
+  };
 }
 
 export const makeSection = (
@@ -175,15 +210,17 @@ export function coerceShape(raw: unknown): ShapeSpec {
                 .filter((v): v is unknown[] => Array.isArray(v) && v.length >= 2)
                 .map((v): Vec => [num(v[0], 0), num(v[1], 0)])
             : [];
-          return verts.length >= MIN_VERTS
-            ? makeSection(
-                num(s.z, 0),
-                verts,
-                Math.max(0, num(s.corner, 0)),
-                coerceCircle(s.circle),
-                num(s.rot, 0),
-              )
-            : null;
+          if (verts.length < MIN_VERTS) return null;
+          const sec = makeSection(
+            num(s.z, 0),
+            verts,
+            Math.max(0, num(s.corner, 0)),
+            coerceCircle(s.circle),
+            num(s.rot, 0),
+          );
+          if (Array.isArray(s.corners) && s.corners.length === verts.length)
+            sec.corners = s.corners.map((r) => Math.max(0, num(r, 0)));
+          return sec;
         })
         .filter((s): s is ShapeSection => s !== null)
     : [];
@@ -198,7 +235,7 @@ export function coerceShape(raw: unknown): ShapeSpec {
  * replaced by a fillet arc of the section's corner radius (clamped to fit the adjacent edges).
  */
 export function sectionOutline(
-  sec: Pick<ShapeSection, 'verts' | 'corner'> & { circle?: ShapeSection['circle'] },
+  sec: Pick<ShapeSection, 'verts' | 'corner' | 'corners'> & { circle?: ShapeSection['circle'] },
 ): Vec[] {
   if (sec.circle) {
     const { cx, cy, r } = sec.circle;
@@ -208,8 +245,12 @@ export function sectionOutline(
     });
   }
   let v = sec.verts;
-  if (signedArea(v) < 0) v = [...v].reverse();
-  if (sec.corner <= 0) return v;
+  let radii = v.map((_, i) => cornerAt(sec, i));
+  if (signedArea(v) < 0) {
+    v = [...v].reverse();
+    radii = radii.reverse();
+  }
+  if (radii.every((r) => r <= 0)) return v;
   const n = v.length;
   const out: Vec[] = [];
   for (let i = 0; i < n; i++) {
@@ -232,8 +273,12 @@ export function sectionOutline(
       out.push(c);
       continue;
     }
+    if (radii[i] <= 0) {
+      out.push(c);
+      continue;
+    }
     const tan = Math.tan(theta / 2);
-    const t = Math.min(sec.corner / tan, 0.5 * Math.min(lu, lw));
+    const t = Math.min(radii[i] / tan, 0.5 * Math.min(lu, lw));
     const rad = t * tan;
     const a: Vec = [c[0] + (ux / lu) * t, c[1] + (uy / lu) * t];
     const b: Vec = [c[0] + (wx / lw) * t, c[1] + (wy / lw) * t];

@@ -178,3 +178,26 @@
   background: var(--accent);
   color: #1a0f0a;
 }
+
+/* corner radius handle of the selected point */
+.cornerHandle line {
+  stroke: var(--paint);
+  stroke-width: 1.5px;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+.cornerHandle circle {
+  fill: var(--bg);
+  stroke: var(--paint);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+}
+.cornerHandle circle:hover,
+.cornerHandle .cornerOn {
+  fill: var(--paint);
+}
+.cornerLabel {
+  fill: var(--paint);
+  pointer-events: none;
+}

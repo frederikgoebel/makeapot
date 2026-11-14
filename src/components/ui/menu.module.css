@@ -52,3 +52,9 @@
 .menu button.danger:focus-visible {
   background: color-mix(in srgb, var(--bad) 18%, transparent);
 }
+
+.menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+  background: none;
+}

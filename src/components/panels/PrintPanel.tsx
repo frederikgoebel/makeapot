@@ -41,29 +41,6 @@ export function PrintPanel() {
           hint="Distance between the points of the printed path. Smaller = smoother curves, sharper texture detail and corners, but a larger G-code file. Textures and curvature masks are sampled at these points."
           onChange={(segLen) => setPrint({ segLen })}
         />
-        <Toggle
-          label={F.topFinish.label}
-          checked={print.topFinish}
-          onChange={(topFinish) => setPrint({ topFinish })}
-        />
-        <SelectField
-          label={F.topCurves.label}
-          value={print.topCurves}
-          options={TOP_CURVES}
-          onChange={(topCurves) => setPrint({ topCurves })}
-        />
-        {print.topCurves !== 'closed' && (
-          <Slider
-            label={F.topAngle.label}
-            value={print.topAngle}
-            min={5}
-            max={80}
-            step={1}
-            unit={F.topAngle.unit}
-            hint="Surfaces tilted up to this much from flat count as the top (the opening). With open lines they are not printed; with follow the top the layers are stretched to end flush with them."
-            onChange={(topAngle) => setPrint({ topAngle })}
-          />
-        )}
       </Section>
       {print.mode === 'normal' && (
         <Section title="Walls and infill" defaultOpen>
@@ -103,15 +80,6 @@ export function PrintPanel() {
                 unit={F.infillAngle.unit}
                 hint="Direction of the infill lines, in degrees. Lines and grid turn by 90° every layer from this start."
                 onChange={(infillAngle) => setPrint({ infillAngle })}
-              />
-              <Slider
-                label={F.solidTop.label}
-                value={print.solidTop}
-                min={0}
-                max={10}
-                step={1}
-                hint="The last layers below the top of the model are filled solid (100%). Only the very top of the model, not ceilings inside it."
-                onChange={(solidTop) => setPrint({ solidTop })}
               />
             </>
           )}
@@ -194,6 +162,42 @@ export function PrintPanel() {
               onChange={(pauseLift) => setPrint({ pauseLift })}
             />
           </>
+        )}
+      </Section>
+      <Section title="Top layers">
+        <Toggle
+          label={F.topFinish.label}
+          checked={print.topFinish}
+          onChange={(topFinish) => setPrint({ topFinish })}
+        />
+        <SelectField
+          label={F.topCurves.label}
+          value={print.topCurves}
+          options={TOP_CURVES}
+          onChange={(topCurves) => setPrint({ topCurves })}
+        />
+        {print.topCurves !== 'closed' && (
+          <Slider
+            label={F.topAngle.label}
+            value={print.topAngle}
+            min={5}
+            max={80}
+            step={1}
+            unit={F.topAngle.unit}
+            hint="Surfaces tilted up to this much from flat count as the top (the opening). With open lines they are not printed; with follow the top the layers are stretched to end flush with them."
+            onChange={(topAngle) => setPrint({ topAngle })}
+          />
+        )}
+        {print.mode === 'normal' && print.infillDensity > 0 && (
+          <Slider
+            label={F.solidTop.label}
+            value={print.solidTop}
+            min={0}
+            max={10}
+            step={1}
+            hint="The last layers below the top of the model are filled solid (100%). Only the very top of the model, not ceilings inside it."
+            onChange={(solidTop) => setPrint({ solidTop })}
+          />
         )}
       </Section>
     </>

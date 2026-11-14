@@ -9,6 +9,8 @@ import {
   regularPolygon,
   sectionCentre,
   sectionRadius,
+  cornerAt,
+  cornersMixed,
   type ShapeSection,
 } from '../../core/shape/shape';
 import { useModelStore } from '../../store/modelStore';
@@ -31,10 +33,6 @@ export function ShapeEditor() {
   const symX = useUiStore((s) => s.symX);
   const symY = useUiStore((s) => s.symY);
   const setSym = useUiStore((s) => s.setSym);
-  const showHandles = useUiStore((s) => s.showHandles);
-  const setShowHandles = useUiStore((s) => s.setShowHandles);
-  const handlesInPreview = useUiStore((s) => s.handlesInPreview);
-  const setHandlesInPreview = useUiStore((s) => s.setHandlesInPreview);
   const [applyAll, setApplyAll] = useState(false);
   if (!shape) return null;
 
@@ -45,6 +43,31 @@ export function ShapeEditor() {
     update({ ...shape, sections: normalizeSections(next) });
   const patch = (i: number, p: Partial<ShapeSection>) =>
     setSections(secs.map((s, k) => (k === i ? { ...s, ...p } : s)));
+
+  /** A copy of a section at another height (with its own identity). */
+  const copyAt = (src: ShapeSection, z: number): ShapeSection => ({
+    z,
+    verts: src.verts.map(([x, y]): [number, number] => [x, y]),
+    corner: src.corner,
+    corners: src.corners ? [...src.corners] : null,
+    circle: src.circle ? { ...src.circle } : null,
+    rot: src.rot,
+  });
+  /** Gap for a new end section: half the distance to the neighbouring section, 5 to 30 mm. */
+  const endGap = (a: ShapeSection, b: ShapeSection) =>
+    Math.round(Math.min(30, Math.max(5, Math.abs(b.z - a.z) / 2)));
+  /** A copy of the top section a little above it. */
+  const addAbove = () => {
+    const top = secs[secs.length - 1];
+    setSections([...secs, copyAt(top, top.z + endGap(top, secs[secs.length - 2]))]);
+    select(secs.length);
+  };
+  /** A copy of the bottom section underneath: everything else moves up to make room. */
+  const addBelow = () => {
+    const gap = endGap(secs[0], secs[1]);
+    setSections([copyAt(secs[0], 0), ...secs.map((s) => ({ ...s, z: s.z + gap }))]);
+    select(0);
+  };
 
   /** A new section halfway between i and i+1: the average outline when both are the same kind. */
   const insertAfter = (i: number) => {
@@ -70,8 +93,10 @@ export function ShapeEditor() {
         ]),
         mid(a.corner, b.corner),
       );
+      if (a.corners || b.corners)
+        made.corners = a.verts.map((_, k) => mid(cornerAt(a, k), cornerAt(b, k)));
     } else {
-      made = { ...a, z };
+      made = copyAt(a, z);
     }
     setSections([...secs, { ...made, rot: mid(a.rot, b.rot) }]);
     select(i + 1);
@@ -82,6 +107,7 @@ export function ShapeEditor() {
     patch(sel, {
       verts: regularPolygon(sides, Math.max(5, sectionRadius(cur)), cx, cy),
       circle: null,
+      corners: null,
     });
   };
 
@@ -92,17 +118,27 @@ export function ShapeEditor() {
       sel,
       on
         ? { circle: { cx, cy, r } }
-        : { circle: null, verts: regularPolygon(12, r, cx, cy), corner: cur.corner },
+        : {
+            circle: null,
+            verts: regularPolygon(12, r, cx, cy),
+            corner: cur.corner,
+            corners: null,
+          },
     );
   };
 
   return (
     <Section title="Design" defaultOpen>
-      <p className={styles.hint}>
-        Add sections at different heights, shape each one in the top view, and they are lofted into
-        the object. You can also drag the section spheres in the 3D view.
-      </p>
       <div className={styles.nodes}>
+        <button
+          type="button"
+          className={styles.plus}
+          title="Add a section above the top one"
+          aria-label="Add a section on top"
+          onClick={addAbove}
+        >
+          +
+        </button>
         {secs
           .map((_, n) => secs.length - 1 - n)
           .map((i) => (
@@ -141,27 +177,24 @@ export function ShapeEditor() {
                   ×
                 </button>
               </div>
-              {i > 0 && (
-                <button
-                  type="button"
-                  className={styles.plus}
-                  title="Add a section between"
-                  aria-label={`Insert section between ${i} and ${i + 1}`}
-                  onClick={() => insertAfter(i - 1)}
-                >
-                  +
-                </button>
-              )}
+              <button
+                type="button"
+                className={styles.plus}
+                title={
+                  i > 0
+                    ? 'Add a section between'
+                    : 'Add a section underneath (the others move up to make room)'
+                }
+                aria-label={
+                  i > 0 ? `Insert section between ${i} and ${i + 1}` : 'Add a section underneath'
+                }
+                onClick={() => (i > 0 ? insertAfter(i - 1) : addBelow())}
+              >
+                +
+              </button>
             </div>
           ))}
       </div>
-      <Toggle label="Show handles in 3D view" checked={showHandles} onChange={setShowHandles} />
-      <Toggle
-        label="Also in Layers and Print preview"
-        checked={handlesInPreview}
-        onChange={setHandlesInPreview}
-      />
-
       <div className={styles.group}>Section P{sel + 1}: top view</div>
       <TopView />
       {!cur.circle && (
@@ -185,13 +218,16 @@ export function ShapeEditor() {
           <Slider
             label="Corner radius"
             value={cur.corner}
+            display={cornersMixed(cur) ? 'mixed' : undefined}
             min={0}
             max={80}
             step={1}
             unit="mm"
-            hint="Rounds the corners of this section's outline by this radius, in mm."
+            hint="Rounds the corners of this section's outline by this radius, in mm. Select a point in the top view and drag its small inner circle to give it its own radius (then this shows mixed); moving this slider again sets every point back to one radius."
             onChange={(corner) =>
-              applyAll ? setSections(secs.map((s) => ({ ...s, corner }))) : patch(sel, { corner })
+              applyAll
+                ? setSections(secs.map((s) => ({ ...s, corner, corners: null })))
+                : patch(sel, { corner, corners: null })
             }
           />
           <Toggle

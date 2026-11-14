@@ -13,6 +13,8 @@ interface PaintState {
   hardness: number;
   /** 0..100: how strongly a stroke paints (like a grayscale brush) */
   opacity: number;
+  /** clicking places the texture's image mask instead of painting */
+  placeImage: boolean;
 }
 
 interface UiState {
@@ -31,6 +33,12 @@ interface UiState {
   /** keep the shape handles visible in the Layers / Print preview views while designing */
   handlesInPreview: boolean;
   paint: PaintState;
+  /** model view: show where the textures' masks apply */
+  showMasks: boolean;
+  setShowMasks: (v: boolean) => void;
+  /** the texture card last clicked (its mask is highlighted when masks are shown) */
+  selectedTex: string | null;
+  setSelectedTex: (id: string | null) => void;
   /** texture cards that are folded up (by texture id) */
   collapsedTex: Record<string, boolean>;
   /** mirror edits of the section outline in the top view */
@@ -49,7 +57,8 @@ interface UiState {
   setHandlesInPreview: (v: boolean) => void;
   setTexCollapsed: (id: string, collapsed: boolean) => void;
   /** Start/stop painting a texture. Painting needs the model visible. */
-  setPaintTexture: (id: string | null) => void;
+  /** brush on for a texture (or off with null); `placeImage` places its image mask instead */
+  setPaintTexture: (id: string | null, placeImage?: boolean) => void;
   patchPaint: (patch: Partial<Omit<PaintState, 'textureId'>>) => void;
 }
 
@@ -57,6 +66,10 @@ export const useUiStore = create<UiState>()((set) => ({
   view: 'model',
   colorMode: 'height',
   showBeads: false,
+  showMasks: false,
+  setShowMasks: (showMasks) => set({ showMasks }),
+  selectedTex: null,
+  setSelectedTex: (selectedTex) => set({ selectedTex }),
   setShowBeads: (showBeads) => set({ showBeads }),
   layer: null,
   playing: false,
@@ -64,7 +77,14 @@ export const useUiStore = create<UiState>()((set) => ({
   shapeVertex: 0,
   showHandles: true,
   handlesInPreview: true,
-  paint: { textureId: null, erase: false, radius: 12, hardness: 55, opacity: 100 },
+  paint: {
+    textureId: null,
+    erase: false,
+    radius: 12,
+    hardness: 55,
+    opacity: 100,
+    placeImage: false,
+  },
   collapsedTex: {},
   symX: false,
   symY: false,
@@ -80,9 +100,9 @@ export const useUiStore = create<UiState>()((set) => ({
   setHandlesInPreview: (handlesInPreview) => set({ handlesInPreview }),
   setTexCollapsed: (id, collapsed) =>
     set((s) => ({ collapsedTex: { ...s.collapsedTex, [id]: collapsed } })),
-  setPaintTexture: (textureId) =>
+  setPaintTexture: (textureId, placeImage = false) =>
     set((s) => ({
-      paint: { ...s.paint, textureId },
+      paint: { ...s.paint, textureId, placeImage: textureId !== null && placeImage },
     })),
   patchPaint: (patch) => set((s) => ({ paint: { ...s.paint, ...patch } })),
 }));

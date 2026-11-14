@@ -1,8 +1,7 @@
+import { DEFAULT_PRINT } from '../domain/print';
 import { exportProfiles, parseProfiles } from '../domain/profileIO';
 import { PROFILE_KINDS, type ProfileKind } from '../domain/profiles';
 import { activeProfile, useSettingsStore } from '../store/settingsStore';
-import { useImageStore } from '../store/imageStore';
-import { useMaskStore } from '../store/maskStore';
 import { useModelStore } from '../store/modelStore';
 import { safeName, saveBlob } from './files';
 
@@ -45,13 +44,7 @@ export async function importProfileFile(file: File): Promise<string> {
 
 export const modelName = () => useModelStore.getState().name;
 
-/** Back to a fresh setup: profiles, print settings, textures and their masks / decals. */
-export function resetEverything(): void {
-  const { textures, resetAll } = useSettingsStore.getState();
-  for (const tex of textures) {
-    useMaskStore.getState().clear(tex.id);
-    useImageStore.getState().remove(tex.id);
-    useImageStore.getState().remove(`${tex.id}~mask`);
-  }
-  resetAll();
+/** Print settings back to the defaults; profiles, textures, painted masks and images stay. */
+export function resetPrintSettings(): void {
+  useSettingsStore.setState({ print: { ...DEFAULT_PRINT } });
 }

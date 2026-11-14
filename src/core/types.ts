@@ -1,3 +1,5 @@
+import type { ImagePlacement, RepeatMode } from './textures/placement';
+import type { BeadArrays } from './beadArrays';
 /**
  * Framework-free types shared by the slicing core, the worker and the UI.
  * Nothing in `src/core` may import from React, three.js or the stores.
@@ -9,7 +11,8 @@ export type TextureType =
   'fuzzy' | 'wave' | 'zigzag' | 'ribs' | 'twist' | 'blobs' | 'decal' | 'ledge' | 'sling' | 'flow';
 
 /** How a texture layer combines with the layers before it. */
-export type BlendMode = 'add' | 'max' | 'replace';
+/** clip: only where the layer above applies (like a clipping mask), added */
+export type BlendMode = 'add' | 'max' | 'replace' | 'clip';
 
 /**
  * Painted texture influence in "unwrapped" model space:
@@ -47,6 +50,10 @@ export interface TextureLayer {
   width: number;
   hgt: number;
   rot: number;
+  /** decal: keep the proportions when resizing; repeats around (see ImagePlacement) */
+  lockScale?: boolean;
+  repeat?: RepeatMode;
+  repeatCount?: number;
   /** noise / stripes / image limiting where the texture applies (together with the painted mask) */
   maskPattern?: MaskPattern | null;
   /** the picture for a maskPattern of kind image (attached from the image store) */
@@ -106,9 +113,11 @@ export interface MaskPattern {
   invert: boolean;
   /** curvature: where it applies (convex = outward corners, concave = inward corners) */
   curvature?: 'convex' | 'concave' | 'either';
-  /** image: how many times it repeats around and in height */
+  /** image (old saves): how many times it repeats around and in height; replaced by `place` */
   tilesU: number;
   tilesV: number;
+  /** image: where the picture sits on the wall, like a decal */
+  place?: ImagePlacement;
 }
 
 export type InfillPattern = 'lines' | 'grid' | 'triangles' | 'gyroid';
@@ -228,7 +237,7 @@ export interface ToolpathResult {
   speed: Float32Array;
   /** estimated bead width in mm of the move arriving at each point */
   width: Float32Array;
-  /** overhang angle in degrees from vertical, outward only */
+  /** overhang angle in degrees from vertical (single-bead walls: leaning out or in) */
   overhang: Float32Array;
   /** seconds the nozzle stands still extruding at each point (blobs), 0 = moving */
   dwell: Float32Array;
@@ -240,6 +249,8 @@ export interface ToolpathResult {
   flow: Float32Array;
   /** index of the point the pause after the floor comes before, -1 = no pause */
   pauseAt: number;
+  /** the swept bead for the clay preview, when the worker was asked to build it */
+  bead?: BeadArrays;
   stats: ToolpathStats;
   warnings: string[];
 }

@@ -18,7 +18,8 @@ export function TextureThumb({ tex }: { tex: TextureLayer }) {
   const settings = useSliceSettings();
   const clay = useActiveProfile('clay');
   const mask = useMaskStore((s) => s.masks[tex.id]);
-  const version = useMaskStore((s) => s.version);
+  // painting another texture's mask does not change this preview
+  const version = useMaskStore((s) => (s.masks[tex.id] ? s.version : 0));
   const image = useImageStore((s) => s.images[tex.id]);
   const maskImage = useImageStore((s) => s.images[`${tex.id}~mask`]);
   const { layerHeight, textureFadeIn } = settings;

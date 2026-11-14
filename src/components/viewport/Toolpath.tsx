@@ -84,9 +84,11 @@ export function Toolpath() {
   const layerHeight = settings?.layerHeight ?? 1;
   const overhangLimit = settings?.overhangMax ?? 25;
 
+  // only built while the layer view shows them (the clay preview has its own mesh)
+  const shown = view === 'layers';
   const lines = useMemo(
-    () => (result ? buildLines(result, mode, layerHeight, overhangLimit) : null),
-    [result, mode, layerHeight, overhangLimit],
+    () => (result && shown ? buildLines(result, mode, layerHeight, overhangLimit) : null),
+    [result, shown, mode, layerHeight, overhangLimit],
   );
 
   // real bead size: the same colours on swept bead geometry (unlit)
@@ -112,7 +114,7 @@ export function Toolpath() {
 
   // pauses (clay blobs): a bright dot at every point where the nozzle stands still extruding
   const pauses = useMemo(() => {
-    if (!result) return null;
+    if (!result || !shown) return null;
     const idx: number[] = [];
     for (let i = 0; i < result.count; i++) if (result.dwell[i] > 0) idx.push(i);
     if (!idx.length) return null;
@@ -131,7 +133,7 @@ export function Toolpath() {
     const object = new Points(geometry, material);
     object.frustumCulled = false;
     return { object, geometry, material, idx };
-  }, [result]);
+  }, [result, shown]);
   useEffect(
     () => () => {
       pauses?.geometry.dispose();

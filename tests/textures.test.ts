@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMask, sampleMask, Stroke } from '../src/core/textures/mask';
-import { blobLift, radialOffset, type TexCtx } from '../src/core/textures/textures';
+import { blobLift, dwellSeconds, radialOffset, type TexCtx } from '../src/core/textures/textures';
 import { runPipeline } from '../src/core/toolpath/pipeline';
 import type { Mask, TextureLayer } from '../src/core/types';
 import { ONE_SIDE, BRIDGE_BACK, newTexture } from '../src/domain/print';
@@ -72,7 +72,12 @@ describe('brush strokes', () => {
     for (let i = 0; i < 20; i++) stamp(s, 20, 0.4);
     expect(sampleMask(m, 0.5, 0.5)).toBeCloseTo(0.4, 1);
     stamp(new Stroke(m), 20, 0.4);
-    expect(sampleMask(m, 0.5, 0.5)).toBeCloseTo(0.64, 1);
+    expect(sampleMask(m, 0.5, 0.5)).toBeCloseTo(0.8, 1);
+  });
+  it('adds up: five strokes at 20 % give 100 %', () => {
+    const m = createMask(0);
+    for (let i = 0; i < 5; i++) stamp(new Stroke(m), 20, 0.2, 1);
+    expect(sampleMask(m, 0.5, 0.5)).toBeGreaterThan(0.99);
   });
   it('erases toward zero', () => {
     const m = createMask(255);
@@ -205,5 +210,88 @@ describe('outdents are judged as a whole', () => {
     }
     expect(checked).toBeGreaterThan(5);
     expect(seen.size).toBeGreaterThan(2); // different outdents do get different strengths
+  });
+});
+
+describe('mask by layer above', () => {
+  const ctx = (t: number, z = 30): TexCtx => ({
+    z,
+    H: 60,
+    t,
+    arc: t * 100,
+    zStart: 0,
+    fadeIn: 0,
+    lh: 1,
+    u: t,
+    v: z / 60,
+    ang: t * 2 * Math.PI - Math.PI,
+    rad: 20,
+  });
+  const full = { from: 0, to: 100, solidFrom: 0, solid: 100 };
+  it('applies a wave only where the outdent above is', () => {
+    const outdent = {
+      ...newTexture('ledge'),
+      ...full,
+      id: 'o',
+      amplitude: 5,
+      count: 1,
+      wavelength: 60,
+      curveV: [
+        [0, 1],
+        [1, 1],
+      ] as [number, number][],
+      curveA: [
+        [0, 0],
+        [0.4, 0],
+        [0.5, 1],
+        [0.6, 0],
+        [1, 0],
+      ] as [number, number][],
+    };
+    const wave = {
+      ...newTexture('wave'),
+      ...full,
+      id: 'w',
+      amplitude: 1,
+      count: 40,
+      wavelength: 0,
+      blend: 'clip' as const,
+    };
+    const both = [outdent, wave];
+    // far from the outdent (t = 0.1): no outdent, so no wave either
+    expect(radialOffset(both, ctx(0.1))).toBeCloseTo(0, 6);
+    // at the outdent the wave adds on top of it, as strongly as the outdent is there
+    const mid = ctx(0.5 + 1 / 160); // a wave crest (sin = 1 at count 40)
+    const alone = radialOffset([outdent], mid);
+    expect(alone).toBeGreaterThan(4);
+    expect(radialOffset(both, mid)).toBeCloseTo(alone + alone / 5, 3);
+  });
+  it('places blobs only where the layer above is', () => {
+    const band = {
+      ...newTexture('wave'),
+      id: 'b',
+      ...full,
+      from: 50,
+      to: 100,
+      solidFrom: 50,
+      solid: 100,
+      amplitude: 1,
+    };
+    const blobs = {
+      ...newTexture('blobs'),
+      ...full,
+      id: 'x',
+      count: 10,
+      amplitude: 1,
+      wavelength: 0,
+      blend: 'clip' as const,
+    };
+    const dwellAt = (z: number) => {
+      let sum = 0;
+      for (let k = 0; k < 200; k++) sum += dwellSeconds([band, blobs], ctx(k / 200, z), 1, 1 / 200);
+      return sum;
+    };
+    expect(dwellAt(20)).toBe(0); // below the band
+    expect(dwellAt(40)).toBeGreaterThan(0); // inside it (where the wave is not at zero)
   });
 });

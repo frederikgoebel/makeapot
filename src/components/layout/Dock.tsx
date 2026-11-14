@@ -75,7 +75,7 @@ export function Dock({ side }: { side: DockSide }) {
           </button>
         ))}
       </div>
-      <div className={styles.body}>
+      <div className={styles.body} data-pane-body>
         <ErrorBoundary label={PANEL_TITLES[active]}>
           <Content />
         </ErrorBoundary>

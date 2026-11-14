@@ -1,4 +1,5 @@
-import { sampleMask } from './mask';
+import { sampleImage } from './mask';
+import { DEFAULT_PLACEMENT, placedUV } from './placement';
 import type { Mask, MaskPattern, PatternKind } from '../types';
 
 const TAU = Math.PI * 2;
@@ -167,6 +168,7 @@ export const DEFAULT_PATTERN: MaskPattern = {
   curvature: 'either',
   tilesU: 1,
   tilesV: 1,
+  place: DEFAULT_PLACEMENT,
 };
 
 /** Where a mask is asked for: angle around the object, radius, height (mm), model height. */
@@ -244,11 +246,9 @@ function patternField(p: MaskPattern, c: PatternCtx, image: Mask | null | undefi
       return 1; // handled in patternMask
     case 'image': {
       if (!image) return 1;
-      const tu = Math.max(1, Math.round(p.tilesU));
-      const tv = Math.max(1, p.tilesV);
-      const uu = (c.u * tu) % 1;
-      const vv = (c.v * tv) % 1;
-      return sampleMask(image, uu, 1 - vv);
+      // placed on the wall like a decal; outside the picture the texture does not apply
+      const uv = placedUV(p.place ?? DEFAULT_PLACEMENT, c.ang, c.rad, c.z);
+      return uv ? sampleImage(image, uv[0], uv[1]) : 0;
     }
   }
 }

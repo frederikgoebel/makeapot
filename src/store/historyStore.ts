@@ -67,6 +67,7 @@ function snapshot(): Doc {
       d.set(`shape.sec.${s.id}.z`, s.z);
       d.set(`shape.sec.${s.id}.verts`, s.verts);
       d.set(`shape.sec.${s.id}.corner`, s.corner);
+      d.set(`shape.sec.${s.id}.corners`, s.corners ?? null);
       d.set(`shape.sec.${s.id}.circle`, s.circle);
       d.set(`shape.sec.${s.id}.rot`, s.rot);
     }
@@ -125,6 +126,7 @@ function applyDoc(doc: Doc): void {
         z: doc.get(`shape.sec.${id}.z`) as number,
         verts: doc.get(`shape.sec.${id}.verts`) as ShapeSection['verts'],
         corner: doc.get(`shape.sec.${id}.corner`) as number,
+        corners: (doc.get(`shape.sec.${id}.corners`) ?? null) as ShapeSection['corners'],
         circle: (doc.get(`shape.sec.${id}.circle`) ?? null) as ShapeSection['circle'],
         rot: doc.get(`shape.sec.${id}.rot`) as number,
       }));
@@ -176,9 +178,19 @@ function publish(): void {
 }
 
 let lastLoad = 0;
+let paused = false;
+
+/**
+ * Hold recording (e.g. while a decal follows the pointer before it is placed). Resuming records
+ * everything that changed meanwhile as one step (nothing, if it was put back).
+ */
+export function pauseHistory(on: boolean): void {
+  paused = on;
+  if (!on) changed();
+}
 
 function changed(): void {
-  if (applying) return;
+  if (applying || paused) return;
   const load = useModelStore.getState().loadCount;
   if (load !== lastLoad) {
     // a different model (or a design just started): old shape steps no longer mean anything

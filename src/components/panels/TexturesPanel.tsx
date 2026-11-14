@@ -1,6 +1,9 @@
 import type { BlendMode, TextureLayer, TextureType } from '../../core/types';
-import { PRINT_FIELDS as F } from '../../domain/printLabels';
 import { BLENDS, FIELDS } from '../../domain/textureFields';
+import { DEFAULT_PLACEMENT } from '../../core/textures/placement';
+import { PlacementControls } from './PlacementControls';
+import { ImageThumb } from './ImageThumb';
+import { cancelPlacing, startPlacing } from '../../actions/placementActions';
 import {
   ALL_AROUND,
   BRIDGE_BACK,
@@ -9,7 +12,7 @@ import {
   STAY_OPEN,
   TEXTURE_NAMES,
 } from '../../domain/print';
-import { useId, useState, type DragEvent } from 'react';
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { loadDecalImage, maskImageKey } from '../../actions/decalActions';
 import { DEFAULT_PATTERN, PATTERN_KINDS } from '../../core/textures/noise';
 import type { MaskPattern, PatternKind } from '../../core/types';
@@ -29,6 +32,7 @@ import { TextureThumb } from './TextureThumb';
 import { CurveEditor } from '../ui/CurveEditor';
 import { RangeSlider } from '../ui/RangeSlider';
 import { Slider } from '../ui/Slider';
+import { MenuButton } from '../ui/Menu';
 import styles from './panels.module.css';
 
 const BRUSH_MODES = [
@@ -39,13 +43,13 @@ const BRUSH_MODES = [
 function PaintTools({ id }: { id: string }) {
   const paint = useUiStore((s) => s.paint);
   const patchPaint = useUiStore((s) => s.patchPaint);
-  const setPaintTexture = useUiStore((s) => s.setPaintTexture);
   const clear = useMaskStore((s) => s.clear);
   const invert = useMaskStore((s) => s.invert);
   return (
     <div className={styles.paintTools}>
       <p className={styles.hint}>
         Drag on the model to paint where this texture applies. Right mouse button rotates the view.
+        Switch to Model to see the mask (with its pattern) on the surface.
       </p>
       <Segmented
         label="Brush mode"
@@ -80,7 +84,7 @@ function PaintTools({ id }: { id: string }) {
         max={100}
         step={1}
         unit="%"
-        hint="Like a grayscale brush: a stroke at 40% gives 40% of the texture. Paint over it again to build up."
+        hint="How much one stroke adds: a stroke at 20% gives 20% of the texture, five strokes over the same spot give 100%. Within one stroke it does not build up."
         onChange={(opacity) => patchPaint({ opacity })}
       />
       <div className={styles.buttonRow}>
@@ -89,9 +93,6 @@ function PaintTools({ id }: { id: string }) {
         </Button>
         <Button small onClick={() => invert(id)}>
           Invert
-        </Button>
-        <Button small variant="primary" onClick={() => setPaintTexture(null)}>
-          Done
         </Button>
       </div>
     </div>
@@ -103,6 +104,12 @@ interface DragApi {
   end: () => void;
 }
 
+/** blobs and flow do not blend with the wall offset, but can follow the layer above */
+const WHERE = [
+  ['add', 'Everywhere in range'],
+  ['clip', 'Only where the layer above applies'],
+] as const satisfies readonly (readonly [BlendMode, string])[];
+
 const NOISE_KINDS: PatternKind[] = ['simplex', 'billow', 'ridged'];
 
 /** Where the texture applies: noise, stripes or an image, on top of the painted area. */
@@ -112,6 +119,7 @@ function PatternTools({ tex }: { tex: TextureLayer }) {
   const imageKey = maskImageKey(tex.id);
   const hasImage = useImageStore((s) => Boolean(s.images[imageKey]));
   const p = tex.maskPattern ?? null;
+  const placingImage = useUiStore((s) => s.paint.textureId === tex.id && s.paint.placeImage);
   const set = (v: Partial<MaskPattern>) =>
     patch(tex.id, { maskPattern: { ...DEFAULT_PATTERN, ...(p ?? {}), ...v } });
   return (
@@ -140,8 +148,9 @@ function PatternTools({ tex }: { tex: TextureLayer }) {
       </div>
       {p && p.kind === 'image' && (
         <div className={styles.maskRow}>
-          <span className={hasImage ? styles.maskOn : styles.hint}>
-            {hasImage ? 'Image loaded (bright = texture)' : 'No image yet'}
+          <span className={hasImage ? styles.imgLoaded : styles.hint}>
+            <ImageThumb imageKey={imageKey} />
+            {hasImage ? 'Bright = texture' : 'No image yet'}
           </span>
           <label className={styles.fileBtn} htmlFor={fileId}>
             {hasImage ? 'Replace…' : 'Load image…'}
@@ -161,26 +170,27 @@ function PatternTools({ tex }: { tex: TextureLayer }) {
       )}
       {p && p.kind === 'image' && (
         <>
-          <Slider
-            label="Repeats around"
-            value={p.tilesU}
-            min={1}
-            max={20}
-            step={1}
-            unit="×"
-            hint="How many times the picture repeats around the object."
-            onChange={(tilesU) => set({ tilesU })}
+          <PlacementControls
+            value={p.place ?? DEFAULT_PLACEMENT}
+            onChange={(v) => set({ place: { ...(p.place ?? DEFAULT_PLACEMENT), ...v } })}
           />
-          <Slider
-            label="Repeats in height"
-            value={p.tilesV}
-            min={1}
-            max={20}
-            step={1}
-            unit="×"
-            hint="The picture is wrapped once around the object and over its whole height, then repeated"
-            onChange={(tilesV) => set({ tilesV })}
-          />
+          <div className={styles.maskRow}>
+            <span className={styles.hint}>
+              {placingImage ? 'Point at the model, click to place' : 'Or place it by clicking'}
+            </span>
+            <Button
+              small
+              variant={placingImage ? 'primary' : 'default'}
+              title={
+                placingImage
+                  ? 'Leave placing; the image stays where it was'
+                  : 'The image follows the pointer over the model; a click places it'
+              }
+              onClick={() => (placingImage ? cancelPlacing() : startPlacing(tex.id, true))}
+            >
+              {placingImage ? 'Cancel placing' : 'Place on model'}
+            </Button>
+          </div>
         </>
       )}
       {p && p.kind === 'curvature' && (
@@ -376,7 +386,7 @@ function IconButton({
 function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
   const patch = useSettingsStore((s) => s.patchTexture);
   const remove = useSettingsStore((s) => s.removeTexture);
-  const painting = useUiStore((s) => s.paint.textureId === tex.id);
+  const painting = useUiStore((s) => s.paint.textureId === tex.id && !s.paint.placeImage);
   const setPaintTexture = useUiStore((s) => s.setPaintTexture);
   const hasMask = useMaskStore((s) => Boolean(s.masks[tex.id]));
   const clearMask = useMaskStore((s) => s.clear);
@@ -387,10 +397,21 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
   const clipCount = useTextureClipboard((s) => s.items.length);
   const fileId = useId();
   const layered = tex.type !== 'twist' && tex.type !== 'blobs' && tex.type !== 'flow';
+  const selected = useUiStore((s) => s.selectedTex === tex.id);
+  const setSelectedTex = useUiStore((s) => s.setSelectedTex);
 
   return (
-    <div className={styles.tex} data-texcard>
-      <div className={styles.texHead}>
+    <div
+      className={selected ? `${styles.tex} ${styles.texSelected}` : styles.tex}
+      data-texcard={tex.id}
+    >
+      {/* the head (what stays visible when folded) selects the texture: its mask is
+          highlighted in the model view when masks are shown */}
+      <div
+        className={styles.texHead}
+        data-texhead
+        onPointerDown={() => !selected && setSelectedTex(tex.id)}
+      >
         <button
           type="button"
           className={styles.grip}
@@ -470,7 +491,8 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
         <>
           {tex.type === 'decal' && (
             <div className={styles.maskRow}>
-              <span className={hasImage ? styles.maskOn : styles.hint}>
+              <span className={hasImage ? styles.imgLoaded : styles.hint}>
+                <ImageThumb imageKey={tex.id} />
                 {hasImage ? 'Image loaded' : 'No image yet'}
               </span>
               <label className={styles.fileBtn} htmlFor={fileId}>
@@ -537,28 +559,46 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
           )}
           {tex.type === 'decal' && (
             <>
+              <PlacementControls value={tex} onChange={(v) => patch(tex.id, v)} />
               <Toggle
                 label="Invert (bright = engraved)"
                 checked={tex.invert}
                 onChange={(invert) => patch(tex.id, { invert })}
               />
               <div className={styles.maskRow}>
-                <span className={styles.hint}>Click or drag on the model to place it</span>
+                <span className={styles.hint}>
+                  {painting ? 'Point at the model, click to place' : 'Or place it by clicking'}
+                </span>
                 <Button
                   small
                   variant={painting ? 'primary' : 'default'}
-                  onClick={() => setPaintTexture(painting ? null : tex.id)}
+                  title={
+                    painting
+                      ? 'Leave placing; the picture stays where it was'
+                      : 'The picture follows the pointer over the model; a click places it'
+                  }
+                  onClick={() => (painting ? cancelPlacing() : startPlacing(tex.id, false))}
                 >
-                  {painting ? 'Placing…' : 'Place on model'}
+                  {painting ? 'Cancel placing' : 'Place on model'}
                 </Button>
               </div>
             </>
           )}
+          {/* where and how it applies: below a line, apart from the texture's own settings */}
+          {tex.type !== 'twist' && <div className={styles.divider} />}
           {layered && (
             <SelectField
               label="Blend"
               value={tex.blend}
               options={BLENDS}
+              onChange={(blend: BlendMode) => patch(tex.id, { blend })}
+            />
+          )}
+          {(tex.type === 'blobs' || tex.type === 'flow') && (
+            <SelectField
+              label="Where"
+              value={tex.blend === 'clip' ? 'clip' : 'add'}
+              options={WHERE}
               onChange={(blend: BlendMode) => patch(tex.id, { blend })}
             />
           )}
@@ -572,7 +612,7 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
                 variant={painting ? 'primary' : 'default'}
                 onClick={() => setPaintTexture(painting ? null : tex.id)}
               >
-                {painting ? 'Painting…' : 'Paint mask'}
+                {painting ? 'Stop painting' : 'Paint mask'}
               </Button>
             </div>
           )}
@@ -587,8 +627,6 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
 export function TexturesPanel() {
   const textures = useSettingsStore((s) => s.textures);
   const addTexture = useSettingsStore((s) => s.addTexture);
-  const print = useSettingsStore((s) => s.print);
-  const setPrint = useSettingsStore((s) => s.setPrint);
   const moveTo = useSettingsStore((s) => s.moveTextureTo);
   const clipCount = useTextureClipboard((s) => s.items.length);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -598,6 +636,20 @@ export function TexturesPanel() {
     setDragId(null);
     setDrop(null);
   };
+  // a click anywhere else in this pane (outside the selected card) unselects the texture
+  const paneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const el = e.target as Element;
+      const pane = paneRef.current?.closest('[data-pane-body]');
+      if (!pane?.contains(el) || el.closest('[data-texhead]')) return;
+      const sel = useUiStore.getState().selectedTex;
+      if (sel && el.closest('[data-texcard]')?.getAttribute('data-texcard') !== sel)
+        useUiStore.getState().setSelectedTex(null);
+    };
+    window.addEventListener('pointerdown', down);
+    return () => window.removeEventListener('pointerdown', down);
+  }, []);
   const over = (i: number) => (e: DragEvent) => {
     if (!dragId) return;
     e.preventDefault();
@@ -612,18 +664,43 @@ export function TexturesPanel() {
   };
   return (
     <Section title="Textures" defaultOpen>
-      <Slider
-        label={F.textureFadeIn.label}
-        value={print.textureFadeIn}
-        min={0}
-        max={30}
-        step={0.5}
-        unit="mm"
-        hint="Textures grow in over this height above the floor"
-        onChange={(textureFadeIn) => setPrint({ textureFadeIn })}
-      />
+      <div className={styles.addRow} ref={paneRef}>
+        <select
+          aria-label="Add texture"
+          value=""
+          onChange={(e) => {
+            if (e.target.value) addTexture(e.target.value as TextureType);
+          }}
+        >
+          <option value="">+ Add texture…</option>
+          {(Object.keys(TEXTURE_NAMES) as TextureType[]).map((k) => (
+            <option key={k} value={k}>
+              {TEXTURE_NAMES[k]}
+            </option>
+          ))}
+        </select>
+        <MenuButton
+          label="Texture stack"
+          items={[
+            {
+              label: 'Copy stack',
+              title: 'Copy all textures of this project, to paste them into another one',
+              disabled: textures.length === 0,
+              onSelect: copyStack,
+            },
+            {
+              label: clipCount > 1 ? `Paste stack (${clipCount})` : 'Paste stack',
+              title: clipCount
+                ? 'Paste the copied textures at the end of the stack'
+                : 'Nothing copied yet',
+              disabled: clipCount === 0,
+              onSelect: () => pasteTextures(),
+            },
+          ]}
+        />
+      </div>
       <div className={styles.textures}>
-        {textures.length === 0 && <p className={styles.hint}>No textures yet. Add one below.</p>}
+        {textures.length === 0 && <p className={styles.hint}>No textures yet. Add one above.</p>}
         {textures.map((t, i) => (
           <div
             key={t.id}
@@ -653,42 +730,6 @@ export function TexturesPanel() {
           </div>
         ))}
       </div>
-      <div className={styles.stackActions}>
-        <Button
-          small
-          disabled={textures.length === 0}
-          title="Copy all textures of this project, to paste them into another one"
-          onClick={copyStack}
-        >
-          Copy stack
-        </Button>
-        <Button
-          small
-          disabled={clipCount === 0}
-          title={
-            clipCount
-              ? `Paste the ${clipCount} copied texture${clipCount > 1 ? 's' : ''} at the end of the stack`
-              : 'Nothing copied yet'
-          }
-          onClick={() => pasteTextures()}
-        >
-          Paste stack{clipCount > 1 ? ` (${clipCount})` : ''}
-        </Button>
-      </div>
-      <select
-        aria-label="Add texture"
-        value=""
-        onChange={(e) => {
-          if (e.target.value) addTexture(e.target.value as TextureType);
-        }}
-      >
-        <option value="">+ Add texture…</option>
-        {(Object.keys(TEXTURE_NAMES) as TextureType[]).map((k) => (
-          <option key={k} value={k}>
-            {TEXTURE_NAMES[k]}
-          </option>
-        ))}
-      </select>
     </Section>
   );
 }

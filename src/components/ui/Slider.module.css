@@ -39,3 +39,7 @@
   width: 100%;
   margin: 2px 0 0;
 }
+.num::placeholder {
+  color: var(--text);
+  font-style: italic;
+}

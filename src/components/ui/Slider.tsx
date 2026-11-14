@@ -10,13 +10,25 @@ export interface SliderProps {
   unit?: string;
   /** what the setting does: shown as a tooltip over the whole row (required for every slider) */
   hint: string;
+  /** text shown in the number box instead of the value (e.g. "mixed"); typing replaces it */
+  display?: string;
   onChange: (value: number) => void;
 }
 
 const show = (v: number) => String(Number(v.toFixed(3)));
 
 /** Labelled slider with an editable number box (the box may go beyond the slider range). */
-export function Slider({ label, value, min, max, step, unit, hint, onChange }: SliderProps) {
+export function Slider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  unit,
+  hint,
+  display,
+  onChange,
+}: SliderProps) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -38,7 +50,8 @@ export function Slider({ label, value, min, max, step, unit, hint, onChange }: S
           className={styles.num}
           type="number"
           step={step}
-          value={draft ?? show(value)}
+          value={draft ?? (display !== undefined ? '' : show(value))}
+          placeholder={display}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}

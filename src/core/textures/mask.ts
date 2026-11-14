@@ -96,7 +96,9 @@ export class Stroke {
         if (strength <= this.cover[idx]) continue;
         this.cover[idx] = strength;
         const b = this.base[idx];
-        data[idx] = Math.round(b + ((erase ? 0 : 255) - b) * strength);
+        // strokes add up: five strokes at 20 % over the same spot give 100 % (one stroke never
+        // builds up on itself: within a stroke each spot keeps its strongest stamp)
+        data[idx] = Math.min(255, Math.max(0, Math.round(b + (erase ? -255 : 255) * strength)));
       }
     }
   }

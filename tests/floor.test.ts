@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runPipeline } from '../src/core/toolpath/pipeline';
-import { FEATURE_FLOOR } from '../src/core/types';
+import { FEATURE_FLOOR, FEATURE_WALL } from '../src/core/types';
+import { lathe } from '../src/core/samples';
 import { testSettings } from './helpers';
 
 /** Closed prism of a plus shape: a centre square (half width a) with four arms out to `len`. */
@@ -92,4 +93,56 @@ describe('floor on a concave shape', () => {
       expect(r.warnings.filter((w) => w.startsWith('Path leaves'))).toEqual([]);
     });
   }
+});
+
+describe('inset floor leaves no gap', () => {
+  const cover = (mesh: Float32Array, inside: (x: number, y: number) => boolean, label: string) => {
+    const s = testSettings({
+      floorLayers: 2,
+      floorPattern: 'insets',
+      floorSpacingPct: 100,
+      segLen: 0.5,
+    });
+    const r = runPipeline(mesh, s);
+    const spacing = 4 * 1.0; // nominal bead width of the test settings x 100 %
+    // distance to the extruded segments (straight loop edges have only two points)
+    const segs: [number, number, number, number][] = [];
+    for (let i = 1; i < r.count; i++)
+      if (
+        (r.feature[i] === FEATURE_FLOOR || r.feature[i] === FEATURE_WALL) &&
+        Math.abs(r.xyz[3 * i + 2] - 2) < 1e-6 &&
+        Math.abs(r.xyz[3 * i - 1] - 2) < 1e-6
+      )
+        segs.push([r.xyz[3 * i - 3], r.xyz[3 * i - 2], r.xyz[3 * i], r.xyz[3 * i + 1]]);
+    const dist = (x: number, y: number, [ax, ay, bx, by]: number[]) => {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+      return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+    };
+    let worst = 0;
+    for (let x = -28; x <= 28; x += 1)
+      for (let y = -28; y <= 28; y += 1) {
+        if (!inside(x, y)) continue;
+        let d = Infinity;
+        for (const sg of segs) d = Math.min(d, dist(x, y, sg));
+        worst = Math.max(worst, d);
+      }
+    expect(worst, label).toBeLessThan(spacing * 0.6 + 0.6);
+  };
+  it('fills the middle of a big disc', () => {
+    cover(
+      lathe(() => 26, 20, 10, 128),
+      (x, y) => Math.hypot(x, y) < 24,
+      'disc',
+    );
+  });
+  it('fills the middle of the plus shape', () => {
+    cover(
+      plusPrism(8, 30),
+      (x, y) => (Math.abs(x) < 6 || Math.abs(y) < 6) && Math.abs(x) < 28 && Math.abs(y) < 28,
+      'plus',
+    );
+  });
 });

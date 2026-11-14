@@ -5,6 +5,8 @@ import type { SliceRequest, SliceResponse } from './slicer.worker';
 export class SlicerClient {
   private worker = new Worker(new URL('./slicer.worker.ts', import.meta.url), { type: 'module' });
   private seq = 0;
+  /** the mesh the worker holds (sent again only when a different one is sliced) */
+  private sentMesh: Float32Array | null = null;
   private pending = new Map<
     number,
     { resolve: (r: ToolpathResult) => void; reject: (e: Error) => void }
@@ -21,17 +23,21 @@ export class SlicerClient {
     };
     this.worker.onerror = (e) => {
       for (const p of this.pending.values()) p.reject(new Error(`Worker error: ${e.message}`));
+      this.sentMesh = null;
       this.pending.clear();
     };
   }
 
-  /** Takes ownership of `pos` (its buffer is transferred to the worker). */
-  slice(pos: Float32Array, settings: SliceSettings): Promise<ToolpathResult> {
+  /** Slice `mesh` (copied to the worker the first time it is seen, then kept there). */
+  slice(mesh: Float32Array, settings: SliceSettings, beads = false): Promise<ToolpathResult> {
     const id = ++this.seq;
-    const req: SliceRequest = { id, pos, settings };
+    const fresh = mesh !== this.sentMesh;
+    const pos = fresh ? mesh.slice() : undefined;
+    this.sentMesh = mesh;
+    const req: SliceRequest = { id, pos, settings, beads };
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage(req, [pos.buffer]);
+      this.worker.postMessage(req, pos ? [pos.buffer] : []);
     });
   }
 

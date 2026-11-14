@@ -2,7 +2,14 @@ import type { RingSet } from '../toolpath/rings';
 import type { TextureLayer } from '../types';
 import { angleU } from './mask';
 import { curvatureAt } from '../geometry/contour';
-import { dwellSeconds, needsCurvature, radialOffset, twistAngle, type TexCtx } from './textures';
+import {
+  dwellSeconds,
+  needsCurvature,
+  radialOffset,
+  resetTextureCache,
+  twistAngle,
+  type TexCtx,
+} from './textures';
 
 export interface ThumbOptions {
   /** pixel size of the picture */
@@ -90,6 +97,7 @@ export function renderTextureThumb(
   // displaced wall points
   const P = new Float64Array(L * N * 3);
   for (let j = 0; j < L; j++) {
+    resetTextureCache();
     const A = rings[j];
     const z = (j + 0.5) * o.rowH;
     const tw = twistAngle(only, z, H);

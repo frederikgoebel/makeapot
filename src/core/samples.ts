@@ -138,7 +138,7 @@ const FACETED_VASE: DesignSample = {
     twist: 0,
     sections: FACETED_SECTIONS.map(([z, verts, circle]) => makeSection(z, verts, 0, circle)),
   },
-  print: { topCurves: 'open', topAngle: 35, segLen: 1 }, // the default angle and path resolution
+  print: { topAngle: 35, segLen: 1 }, // the default angle and path resolution
   textures: [
     {
       type: 'blobs',

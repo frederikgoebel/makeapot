@@ -65,7 +65,7 @@ export const DEFAULT_PRINT: PrintSettings = {
   pauseAfterFloor: true,
   pauseSeconds: 20,
   pauseLift: 300,
-  textureFadeIn: 6,
+  textureFadeIn: 0,
   segLen: 1,
 };
 

@@ -1,5 +1,14 @@
 import { useState, type PointerEvent } from 'react';
-import { sectionOutline, MIN_VERTS, type ShapeSection, type Vec } from '../../core/shape/shape';
+import {
+  cornerAt,
+  insertVert,
+  removeVert,
+  sectionOutline,
+  setCornerAt,
+  MIN_VERTS,
+  type ShapeSection,
+  type Vec,
+} from '../../core/shape/shape';
 import { dragSymmetric } from '../../core/shape/symmetry';
 import { useActiveProfile } from '../../hooks/useProfiles';
 import { useModelStore } from '../../store/modelStore';
@@ -9,6 +18,38 @@ import styles from './shape.module.css';
 
 const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
 const niceCeil = (v: number, step: number) => Math.ceil(v / step) * step;
+/** dragging codes besides point indices: circle centre / circle radius / corner radius */
+const DRAG_CENTRE = -1;
+const DRAG_RADIUS = -2;
+const DRAG_CORNER = -3;
+
+/**
+ * The corner at point i: its inner bisector (unit), half the angle between the edges and the
+ * largest radius that fits (as the fillet code clamps it); null for a straight point.
+ */
+function cornerFrame(verts: Vec[], i: number) {
+  const n = verts.length;
+  const c = verts[i];
+  const p = verts[(i + n - 1) % n];
+  const q = verts[(i + 1) % n];
+  const ux = p[0] - c[0];
+  const uy = p[1] - c[1];
+  const wx = q[0] - c[0];
+  const wy = q[1] - c[1];
+  const lu = Math.hypot(ux, uy);
+  const lw = Math.hypot(wx, wy);
+  if (lu < 1e-6 || lw < 1e-6) return null;
+  const theta = Math.acos(Math.max(-1, Math.min(1, (ux * wx + uy * wy) / (lu * lw))));
+  if (theta > Math.PI - 0.02 || theta < 0.02) return null;
+  let bx = ux / lu + wx / lw;
+  let by = uy / lu + wy / lw;
+  const bl = Math.hypot(bx, by) || 1;
+  bx /= bl;
+  by /= bl;
+  const half = theta / 2;
+  return { c, bx, by, sin: Math.sin(half), max: 0.5 * Math.min(lu, lw) * Math.tan(half) };
+}
+
 const path = (pts: Vec[]) =>
   pts.length
     ? 'M' + pts.map(([x, y]) => `${x.toFixed(2)},${(-y).toFixed(2)}`).join(' L') + ' Z'
@@ -45,11 +86,22 @@ export function TopView() {
   }
   const R = frozen ?? niceCeil(ext * 1.3, 25);
   const handleR = R / 26;
+  /** the corner-radius handle sits this far past the arc centre (so it is never under the point) */
+  const gap = handleR * 2.6;
 
-  const setVerts = (verts: Vec[]) => {
-    const next: ShapeSection[] = secs.map((s, k) => (k === si ? { ...s, verts } : s));
-    update({ ...shape, sections: next });
-  };
+  const setSection = (sec2: ShapeSection) =>
+    update({ ...shape, sections: secs.map((s, k) => (k === si ? sec2 : s)) });
+  const setVerts = (verts: Vec[]) => setSection({ ...sec, verts });
+
+  // the selected point's corner radius handle: on the bisector, at the fillet arc's centre
+  const frame = sec.circle ? null : cornerFrame(sec.verts, vi);
+  const rSel = cornerAt(sec, vi);
+  const cornerHandle = frame
+    ? (() => {
+        const d = Math.min(rSel, frame.max) / frame.sin + gap;
+        return { x: frame.c[0] + frame.bx * d, y: frame.c[1] + frame.by * d };
+      })()
+    : null;
 
   const toMm = (e: PointerEvent): Vec | null => {
     const m = svg?.getScreenCTM();
@@ -63,10 +115,22 @@ export function TopView() {
     const mm = toMm(e);
     if (!mm || !frozen) return;
     const lim = frozen * 0.98;
+    if (dragging === DRAG_CORNER) {
+      const f = cornerFrame(sec.verts, vi);
+      if (!f) return;
+      // distance along the bisector, past the small gap that keeps the handle off the point
+      const t = (mm[0] - f.c[0]) * f.bx + (mm[1] - f.c[1]) * f.by - gap;
+      const r = Math.min(f.max, Math.max(0, Math.round(Math.max(0, t) * f.sin * 2) / 2));
+      update({
+        ...shape,
+        sections: secs.map((s, k) => (k === si ? setCornerAt(s, vi, r) : s)),
+      });
+      return;
+    }
     if (sec.circle) {
       const c = sec.circle;
       const next =
-        dragging === -1
+        dragging === DRAG_CENTRE
           ? { ...c, cx: Math.round(mm[0]), cy: Math.round(mm[1]) }
           : {
               ...c,
@@ -155,24 +219,24 @@ export function TopView() {
               cx={sec.circle.cx}
               cy={-sec.circle.cy}
               r={handleR}
-              className={dragging === -1 ? styles.nodeOn : styles.node}
+              className={dragging === DRAG_CENTRE ? styles.nodeOn : styles.node}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 (e.target as Element).setPointerCapture(e.pointerId);
                 setFrozen(R);
-                setDragging(-1);
+                setDragging(DRAG_CENTRE);
               }}
             />
             <circle
               cx={sec.circle.cx + sec.circle.r}
               cy={-sec.circle.cy}
               r={handleR}
-              className={dragging === -2 ? styles.nodeOn : styles.node}
+              className={dragging === DRAG_RADIUS ? styles.nodeOn : styles.node}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 (e.target as Element).setPointerCapture(e.pointerId);
                 setFrozen(R);
-                setDragging(-2);
+                setDragging(DRAG_RADIUS);
               }}
             />
           </>
@@ -188,9 +252,7 @@ export function TopView() {
                 key={`m${i}`}
                 className={styles.add}
                 onClick={() => {
-                  const verts = sec.verts.map((q): Vec => [...q]);
-                  verts.splice(i + 1, 0, [Math.round(mx), Math.round(my)]);
-                  setVerts(verts);
+                  setSection(insertVert(sec, i, [Math.round(mx), Math.round(my)]));
                   setVertex(i + 1);
                 }}
               >
@@ -218,6 +280,35 @@ export function TopView() {
               }}
             />
           ))}
+        {cornerHandle && frame && (
+          <g className={styles.cornerHandle}>
+            <line x1={frame.c[0]} y1={-frame.c[1]} x2={cornerHandle.x} y2={-cornerHandle.y} />
+            <circle
+              cx={cornerHandle.x}
+              cy={-cornerHandle.y}
+              r={handleR * 0.6}
+              className={dragging === DRAG_CORNER ? styles.cornerOn : undefined}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                (e.target as Element).setPointerCapture(e.pointerId);
+                setFrozen(R);
+                setDragging(DRAG_CORNER);
+              }}
+            >
+              <title>Drag to round this corner</title>
+            </circle>
+            {(dragging === DRAG_CORNER || rSel !== sec.corner || sec.corners) && (
+              <text
+                x={cornerHandle.x + handleR}
+                y={-cornerHandle.y - handleR}
+                fontSize={R / 22}
+                className={styles.cornerLabel}
+              >
+                R {fmt(rSel)}
+              </text>
+            )}
+          </g>
+        )}
       </svg>
       <p className={styles.measure}>
         {sec.circle ? (
@@ -240,7 +331,7 @@ export function TopView() {
           small
           disabled={n <= MIN_VERTS || sec.circle !== null}
           onClick={() => {
-            setVerts(sec.verts.filter((_, i) => i !== vi));
+            setSection(removeVert(sec, vi));
             setVertex(Math.max(0, vi - 1));
           }}
           title="Delete the selected point"

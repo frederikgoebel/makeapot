@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { loadSample } from '../../actions/modelActions';
+import { loadSample, switchSource } from '../../actions/modelActions';
 import { openFile } from '../../actions/projectActions';
 import { SAMPLES } from '../../core/samples';
 import { useModelStore, type ModelSource } from '../../store/modelStore';
@@ -17,14 +17,13 @@ const SOURCES = [
 export function ModelTab() {
   const source = useModelStore((s) => s.source);
   const hasStl = useModelStore((s) => s.stl !== null);
-  const setSource = useModelStore((s) => s.setSource);
   const name = useModelStore((s) => s.stl?.name);
   const fileId = useId();
 
   return (
     <>
       <Section title="Model source" defaultOpen>
-        <Segmented label="Model source" value={source} options={SOURCES} onChange={setSource} />
+        <Segmented label="Model source" value={source} options={SOURCES} onChange={switchSource} />
         {source === 'stl' && (
           <div className={styles.editor}>
             <p className={styles.hint}>

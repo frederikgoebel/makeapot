@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PATTERN, PATTERN_KINDS, patternMask } from '../src/core/textures/noise';
+import { DEFAULT_PLACEMENT } from '../src/core/textures/placement';
 import { radialOffset, type TexCtx } from '../src/core/textures/textures';
 import type { Mask, MaskPattern, PatternKind, TextureLayer } from '../src/core/types';
 import { newTexture } from '../src/domain/print';
@@ -71,14 +72,21 @@ describe('mask patterns', () => {
     expect(patternMask(p, at(0, 10))).toBe(0);
   });
 
-  it('image: bright = texture, upright, and it repeats', () => {
+  it('image: placed like a decal, bright = texture, upright, and it repeats', () => {
     const image: Mask = { width: 1, height: 2, data: Uint8Array.from([255, 0]) }; // top bright
-    const p = pat({ kind: 'image' });
-    expect(patternMask(p, at(0, 55), image)).toBeCloseTo(1, 1);
-    expect(patternMask(p, at(0, 5), image)).toBeCloseTo(0, 1);
-    const tiled = pat({ kind: 'image', tilesV: 2 });
-    expect(patternMask(tiled, at(0, 25), image)).toBeCloseTo(1, 1); // top of the lower tile
-    expect(patternMask({ ...p, invert: true }, at(0, 55), image)).toBeCloseTo(0, 1);
+    const place = { ...DEFAULT_PLACEMENT, zc: 30, width: 20, hgt: 40 };
+    const p = pat({ kind: 'image', place });
+    expect(patternMask(p, at(0, 45), image)).toBeCloseTo(1, 1); // upper half
+    expect(patternMask(p, at(0, 15), image)).toBeCloseTo(0, 1); // lower half
+    expect(patternMask(p, at(Math.PI, 45), image)).toBe(0); // outside the picture
+    // four copies around: the opposite side gets one too
+    const four = pat({ kind: 'image', place: { ...place, repeat: 'count', repeatCount: 4 } });
+    expect(patternMask(four, at(Math.PI, 45), image)).toBeCloseTo(1, 1);
+    expect(patternMask(four, at(Math.PI / 4, 45), image)).toBe(0); // between copies
+    // fill: as many as fit around (2 pi 20 / 20 = 6): copies touch, so 45 degrees off is covered
+    const fill = pat({ kind: 'image', place: { ...place, repeat: 'fill' } });
+    expect(patternMask(fill, at(Math.PI / 3, 45), image)).toBeCloseTo(1, 1);
+    expect(patternMask({ ...p, invert: true }, at(0, 45), image)).toBeCloseTo(0, 1);
     expect(patternMask(p, at(0, 30), null)).toBe(1); // no picture yet: no effect
   });
 });

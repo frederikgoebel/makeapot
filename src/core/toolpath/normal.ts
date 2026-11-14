@@ -8,6 +8,7 @@ import {
 } from '../geometry/contour';
 import { angleU } from '../textures/mask';
 import {
+  resetTextureCache,
   blobLift,
   dwellSeconds,
   flowFactor,
@@ -48,6 +49,7 @@ interface Curve {
  * surface are left out and each remaining line is its own extrusion.
  */
 export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings): void {
+  resetTextureCache();
   const { loops, layers: L, zmax } = set;
   const h = s.layerHeight;
   const F = floorInsideLayers(s);

@@ -8,6 +8,7 @@ export interface MenuItem {
   title?: string;
   /** red, for things that delete */
   danger?: boolean;
+  disabled?: boolean;
 }
 
 /** A small "..." button that opens a list of actions. Closes on Esc, a click elsewhere or a scroll. */
@@ -66,6 +67,7 @@ export function MenuButton({ items, label }: { items: MenuItem[]; label: string 
                   type="button"
                   role="menuitem"
                   title={it.title}
+                  disabled={it.disabled}
                   className={it.danger ? styles.danger : undefined}
                   onClick={() => {
                     setPos(null);
