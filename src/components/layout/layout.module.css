@@ -401,9 +401,9 @@
 /* options of the current view, inside the view box below the view buttons */
 .viewOpts {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
   width: 100%;
   padding-top: 8px;
   border-top: 1px solid var(--line);
@@ -411,10 +411,22 @@
 .viewOpts:empty {
   display: none;
 }
+.optLabel {
+  font-size: 11px;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 .colorModes {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  width: 100%;
+  margin-bottom: 4px;
+}
+.colorModes button {
+  text-align: left;
 }
 .colorModes button {
   background: none;
@@ -441,4 +453,27 @@
   height: 10px;
   border-radius: 3px;
   margin-left: 4px;
+}
+
+/* colour legend of the Layers view, at the bottom of the view options */
+.legend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.legendBar {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  width: 100%;
+}
+.legendEnds {
+  display: flex;
+  justify-content: space-between;
+  color: var(--dim);
+  font-size: 11px;
 }

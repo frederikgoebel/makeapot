@@ -1,0 +1,52 @@
+.track {
+  position: relative;
+  flex: 1;
+  height: 22px;
+  cursor: pointer;
+  touch-action: none;
+}
+.disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.rail,
+.fill {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+}
+.rail {
+  left: 0;
+  right: 0;
+  background: var(--line);
+}
+.fill {
+  background: var(--accent);
+}
+.thumb {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--accent);
+  cursor: grab;
+}
+/* the lower handle: a lighter ring, so the two read apart */
+.low {
+  background: var(--bg);
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.thumb:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.thumb:hover {
+  filter: brightness(1.15);
+}

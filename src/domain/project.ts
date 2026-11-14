@@ -23,7 +23,7 @@ export interface ProjectData {
   print: PrintSettings;
   textures: TextureLayer[];
   masks: Record<string, Mask>;
-  /** decal images by texture id, and mask pictures by `<id>~mask` */
+  /** decal images by texture id, mask pictures by `<id>~mask`, offset pictures by `<id>~pat` */
   images: Record<string, Mask>;
   /** the undo history, when the file has one */
   history?: SavedHistory;
@@ -69,6 +69,7 @@ export function writeProject(p: ProjectData): Uint8Array {
     for (const [key, dir] of [
       [t.id, 'decals'],
       [`${t.id}~mask`, 'maskimages'],
+      [`${t.id}~pat`, 'patimages'],
     ] as const) {
       const im = p.images[key];
       if (!im) continue;
@@ -162,6 +163,7 @@ function readImages(
     for (const [key, dir] of [
       [t.id, 'decals'],
       [`${t.id}~mask`, 'maskimages'],
+      [`${t.id}~pat`, 'patimages'],
     ] as const) {
       const d = files[`${dir}/${t.id}.bin`];
       if (!d || d.length < 5) continue;

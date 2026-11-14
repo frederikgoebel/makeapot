@@ -25,13 +25,16 @@ interface UiState {
   setShowBeads: (v: boolean) => void;
   /** layer shown up to (fractional); null = everything */
   layer: number | null;
+  /** lowest layer shown (the second handle of the layer slider); 0 = from the bottom */
+  layerFrom: number;
+  setLayerFrom: (v: number) => void;
   playing: boolean;
   /** selected node of the drawn shape (shared by the viewport handles and the panel) */
-  shapeSection: number;
+  /** selected section of the drawn shape; null = none */
+  shapeSection: number | null;
   shapeVertex: number;
   showHandles: boolean;
   /** keep the shape handles visible in the Layers / Print preview views while designing */
-  handlesInPreview: boolean;
   paint: PaintState;
   /** model view: show where the textures' masks apply */
   showMasks: boolean;
@@ -50,11 +53,10 @@ interface UiState {
   setColorMode: (v: ColorMode) => void;
   setLayer: (v: number | null) => void;
   setPlaying: (v: boolean) => void;
-  setShapeSection: (i: number) => void;
+  setShapeSection: (i: number | null) => void;
   setShapeVertex: (i: number) => void;
 
   setShowHandles: (v: boolean) => void;
-  setHandlesInPreview: (v: boolean) => void;
   setTexCollapsed: (id: string, collapsed: boolean) => void;
   /** Start/stop painting a texture. Painting needs the model visible. */
   /** brush on for a texture (or off with null); `placeImage` places its image mask instead */
@@ -76,7 +78,6 @@ export const useUiStore = create<UiState>()((set) => ({
   shapeSection: 0,
   shapeVertex: 0,
   showHandles: true,
-  handlesInPreview: true,
   paint: {
     textureId: null,
     erase: false,
@@ -93,11 +94,12 @@ export const useUiStore = create<UiState>()((set) => ({
   setView: (view) => set({ view }),
   setColorMode: (colorMode) => set({ colorMode }),
   setLayer: (layer) => set({ layer, playing: false }),
+  layerFrom: 0,
+  setLayerFrom: (layerFrom) => set({ layerFrom: Math.max(0, layerFrom) }),
   setPlaying: (playing) => set({ playing }),
   setShapeSection: (shapeSection) => set({ shapeSection, shapeVertex: 0 }),
   setShapeVertex: (shapeVertex) => set({ shapeVertex }),
   setShowHandles: (showHandles) => set({ showHandles }),
-  setHandlesInPreview: (handlesInPreview) => set({ handlesInPreview }),
   setTexCollapsed: (id, collapsed) =>
     set((s) => ({ collapsedTex: { ...s.collapsedTex, [id]: collapsed } })),
   setPaintTexture: (textureId, placeImage = false) =>

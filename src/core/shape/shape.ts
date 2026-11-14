@@ -481,7 +481,6 @@ export function shapeMesh(spec: ShapeSpec): Float32Array {
 
   // one twisted ring per height, reused by every quad
   const grid: Float64Array[] = [];
-  const centre: Vec[] = [];
   for (let i = 0; i <= rings; i++) {
     const z = (i / rings) * H;
     const ring = loft.at(z);
@@ -505,7 +504,6 @@ export function shapeMesh(spec: ShapeSpec): Float32Array {
       }
     }
     grid.push(ring);
-    centre.push([cx, cy]);
   }
   const P = (i: number, k: number): [number, number, number] => {
     const j = k % m;
@@ -523,11 +521,58 @@ export function shapeMesh(spec: ShapeSpec): Float32Array {
       tri(a, c, d);
     }
   }
-  const c0: [number, number, number] = [centre[0][0], centre[0][1], 0];
-  const c1: [number, number, number] = [centre[rings][0], centre[rings][1], H];
-  for (let k = 0; k < m; k++) {
-    tri(c0, P(0, k + 1), P(0, k));
-    tri(c1, P(rings, k), P(rings, k + 1));
-  }
+  // caps: ear clipping (a fan from the centre folds over itself on deeply concave outlines)
+  for (const [a, b, c] of triangulateRing(grid[0], m)) tri(P(0, a), P(0, c), P(0, b));
+  for (const [a, b, c] of triangulateRing(grid[rings], m))
+    tri(P(rings, a), P(rings, b), P(rings, c));
   return Float32Array.from(out);
+}
+
+/**
+ * Triangles (index triples, counter-clockwise) covering a simple closed polygon given as x,y
+ * pairs: ear clipping, so concave outlines are filled correctly. A self-touching leftover is
+ * finished as a fan.
+ */
+export function triangulateRing(xy: ArrayLike<number>, n: number): [number, number, number][] {
+  const X = (i: number) => xy[2 * i];
+  const Y = (i: number) => xy[2 * i + 1];
+  let area = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) area += X(j) * Y(i) - X(i) * Y(j);
+  // work on a counter-clockwise list of indices
+  const idx = Array.from({ length: n }, (_, i) => (area >= 0 ? i : n - 1 - i));
+  const cross = (a: number, b: number, c: number) =>
+    (X(b) - X(a)) * (Y(c) - Y(a)) - (Y(b) - Y(a)) * (X(c) - X(a));
+  const inTri = (p: number, a: number, b: number, c: number) =>
+    cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
+  const out: [number, number, number][] = [];
+  let guard = 0;
+  let i = 0;
+  while (idx.length > 3 && guard < idx.length * 2) {
+    const L = idx.length;
+    const a = idx[(i + L - 1) % L];
+    const b = idx[i % L];
+    const c = idx[(i + 1) % L];
+    let ear = cross(a, b, c) > 1e-12;
+    if (ear)
+      for (const p of idx) {
+        if (p === a || p === b || p === c) continue;
+        // only points on the inner side of the corner can spoil the ear
+        if (inTri(p, a, b, c)) {
+          ear = false;
+          break;
+        }
+      }
+    if (ear) {
+      out.push([a, b, c]);
+      idx.splice(i % L, 1);
+      guard = 0;
+      i = i % idx.length;
+    } else {
+      i = (i + 1) % L;
+      guard++;
+    }
+  }
+  // what is left (a triangle, or a degenerate rest): fan
+  for (let k = 1; k + 1 < idx.length; k++) out.push([idx[0], idx[k], idx[k + 1]]);
+  return out;
 }

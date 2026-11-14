@@ -18,7 +18,13 @@ type Pt = [number, number];
  *
  * Moves that would cross open space between two fills are written as travels (no clay).
  */
-export function addFloor(path: PathBuilder, set: RingSet, s: SliceSettings): void {
+export function addFloor(
+  path: PathBuilder,
+  set: RingSet,
+  s: SliceSettings,
+  /** the first wall layer as printed (with its textures): the floor fills exactly that */
+  outline?: Pt[],
+): void {
   const F = floorLayerCount(s);
   if (F === 0) return;
   const spacing = (nominalWidth(s) * s.floorSpacingPct) / 100;
@@ -46,11 +52,13 @@ export function addFloor(path: PathBuilder, set: RingSet, s: SliceSettings): voi
     const ring = s.floorBelow ? set.rings[0] : set.rings[j];
     const z = (j + 1) * s.layerHeight;
     const perimeter: Pt[] = [];
-    for (let k = 0; k <= set.N; k++) {
-      const m = k % set.N;
-      perimeter.push([ring.xy[2 * m], ring.xy[2 * m + 1]]);
-    }
-    const offsets = new FloorOffsets(perimeter.slice(0, set.N));
+    if (outline) perimeter.push(...outline, outline[0]);
+    else
+      for (let k = 0; k <= set.N; k++) {
+        const m = k % set.N;
+        perimeter.push([ring.xy[2 * m], ring.xy[2 * m + 1]]);
+      }
+    const offsets = new FloorOffsets(perimeter.slice(0, perimeter.length - 1));
     const inner = offsets.at(spacing);
 
     let pattern = s.floorPattern;

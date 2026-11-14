@@ -108,29 +108,39 @@ interface DragApi {
 const WHERE = [
   ['add', 'Everywhere in range'],
   ['clip', 'Only where the layer above applies'],
+  ['clipOut', 'Only where the layer above does not'],
 ] as const satisfies readonly (readonly [BlendMode, string])[];
 
 const NOISE_KINDS: PatternKind[] = ['simplex', 'billow', 'ridged'];
 
 /** Where the texture applies: noise, stripes or an image, on top of the painted area. */
-function PatternTools({ tex }: { tex: TextureLayer }) {
+/**
+ * A pattern (noise, stripes, image, curvature ...): the mask pattern of a texture, or the shape
+ * of an Offset texture (`which = 'pattern'`, never "none", its picture under `<id>~pat`).
+ */
+function PatternTools({ tex, which = 'mask' }: { tex: TextureLayer; which?: 'mask' | 'pattern' }) {
   const patch = useSettingsStore((s) => s.patchTexture);
   const fileId = useId();
-  const imageKey = maskImageKey(tex.id);
+  const own = which === 'pattern';
+  const field = own ? 'pattern' : 'maskPattern';
+  const imageKey = own ? `${tex.id}~pat` : maskImageKey(tex.id);
   const hasImage = useImageStore((s) => Boolean(s.images[imageKey]));
-  const p = tex.maskPattern ?? null;
-  const placingImage = useUiStore((s) => s.paint.textureId === tex.id && s.paint.placeImage);
+  const p = (own ? (tex.pattern ?? DEFAULT_PATTERN) : tex.maskPattern) ?? null;
+  // an offset texture places its own pattern's picture
+  const placingImage = useUiStore(
+    (s) => s.paint.textureId === tex.id && s.paint.placeImage && own === (tex.type === 'offset'),
+  );
   const set = (v: Partial<MaskPattern>) =>
-    patch(tex.id, { maskPattern: { ...DEFAULT_PATTERN, ...(p ?? {}), ...v } });
+    patch(tex.id, { [field]: { ...DEFAULT_PATTERN, ...(p ?? {}), ...v } });
   return (
     <>
       <div className={styles.maskRow}>
         <label className={styles.label} htmlFor={`${fileId}-kind`}>
-          Mask pattern
+          {own ? 'Pattern' : 'Mask pattern'}
         </label>
         <select
           id={`${fileId}-kind`}
-          aria-label="Mask pattern"
+          aria-label={own ? 'Offset pattern' : 'Mask pattern'}
           value={p?.kind ?? 'none'}
           onChange={(e) =>
             e.target.value === 'none'
@@ -138,7 +148,7 @@ function PatternTools({ tex }: { tex: TextureLayer }) {
               : set({ kind: e.target.value as PatternKind })
           }
         >
-          <option value="none">None</option>
+          {!own && <option value="none">None</option>}
           {PATTERN_KINDS.map(([k, name]) => (
             <option key={k} value={k}>
               {name}
@@ -150,7 +160,7 @@ function PatternTools({ tex }: { tex: TextureLayer }) {
         <div className={styles.maskRow}>
           <span className={hasImage ? styles.imgLoaded : styles.hint}>
             <ImageThumb imageKey={imageKey} />
-            {hasImage ? 'Bright = texture' : 'No image yet'}
+            {hasImage ? (own ? 'Bright = moved most' : 'Bright = texture') : 'No image yet'}
           </span>
           <label className={styles.fileBtn} htmlFor={fileId}>
             {hasImage ? 'Replace…' : 'Load image…'}
@@ -557,6 +567,7 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
               />
             </>
           )}
+          {tex.type === 'offset' && <PatternTools tex={tex} which="pattern" />}
           {tex.type === 'decal' && (
             <>
               <PlacementControls value={tex} onChange={(v) => patch(tex.id, v)} />
@@ -597,7 +608,7 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
           {(tex.type === 'blobs' || tex.type === 'flow') && (
             <SelectField
               label="Where"
-              value={tex.blend === 'clip' ? 'clip' : 'add'}
+              value={tex.blend === 'clip' || tex.blend === 'clipOut' ? tex.blend : 'add'}
               options={WHERE}
               onChange={(blend: BlendMode) => patch(tex.id, { blend })}
             />

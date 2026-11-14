@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
-import { colorModesFor, thicknessRange } from '../viewport/toolpathColors';
+import { colorModesFor, legendFor, type Legend } from '../viewport/toolpathColors';
 import { TEXTURE_NAMES } from '../../domain/print';
-import { useModelStore } from '../../store/modelStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useSliceStore } from '../../store/sliceStore';
 import { useUiStore, type ColorMode, type ViewMode } from '../../store/uiStore';
@@ -42,9 +41,43 @@ function Check({
   );
 }
 
+/** What the colours mean in the Layers view (pause dots only with Floor / wall). */
+function LegendView({ legend, pauses }: { legend: Legend; pauses: boolean }) {
+  return (
+    <div className={styles.legend}>
+      {legend.kind === 'gradient' ? (
+        <>
+          <span
+            className={styles.legendBar}
+            style={{ background: `linear-gradient(90deg, ${legend.from}, ${legend.to})` }}
+          />
+          <span className={styles.legendEnds}>
+            <span>{legend.lo}</span>
+            <span>{legend.hi}</span>
+          </span>
+        </>
+      ) : (
+        legend.items.map((it) => (
+          <span key={it.label} className={styles.inline}>
+            <span className={styles.swatch} style={{ background: it.color }} /> {it.label}
+          </span>
+        ))
+      )}
+      {pauses && (
+        <span
+          className={styles.inline}
+          title="The nozzle stands still here, extruding a clay blob (see the texture's dwell time)"
+        >
+          <span className={styles.pauseDot} /> Pauses
+        </span>
+      )}
+    </div>
+  );
+}
+
 /**
  * View selection with the options of the current view below it: analysis colours and bead size
- * for Layers, the mask overlay for Model, the shape handles for a drawn design.
+ * for Layers, the mask overlay for Model.
  */
 export function ViewBar() {
   const storedView = useUiStore((s) => s.view);
@@ -57,7 +90,6 @@ export function ViewBar() {
       (ui.paint.placeImage || s.textures.find((t) => t.id === paintId)?.type === 'decal'),
   );
   const result = useSliceStore((s) => s.result);
-  const design = useModelStore((s) => s.source === 'design' && s.shape !== null);
   const selTex = useSettingsStore((s) => s.textures.find((t) => t.id === ui.selectedTex));
   // while a mask is painted: the print preview (updating live) or the model with the mask on it;
   // the layer view is locked
@@ -69,7 +101,7 @@ export function ViewBar() {
       : storedView;
   const modes = useMemo(() => (result ? colorModesFor(result) : []), [result]);
   const mode = modes.includes(ui.colorMode) ? ui.colorMode : 'height';
-  const [t0, t1] = result ? thicknessRange(result) : [0, 0];
+  const overhangLimit = useSliceStore((s) => s.usedSettings?.overhangMax ?? 25);
 
   return (
     <div className={styles.viewbar}>
@@ -83,6 +115,7 @@ export function ViewBar() {
       <div className={styles.viewOpts}>
         {view === 'layers' && result && (
           <>
+            <span className={styles.optLabel}>Colour by</span>
             <div className={styles.colorModes} role="group" aria-label="Colour by">
               {COLORS.filter(([v]) => modes.includes(v)).map(([v, name, title]) => (
                 <button
@@ -97,25 +130,16 @@ export function ViewBar() {
                 </button>
               ))}
             </div>
-            {mode === 'thickness' && (
-              <span className={styles.inline} title="blue = thinnest, yellow = thickest">
-                {t0.toFixed(2)} – {t1.toFixed(2)} mm
-              </span>
-            )}
             <Check
               label="Bead size"
               title="Draw every bead at its real width and layer height instead of thin lines"
               checked={ui.showBeads}
               onChange={ui.setShowBeads}
             />
-            {result.dwell.some((d) => d > 0) && (
-              <span
-                className={styles.inline}
-                title="The nozzle stands still here, extruding a clay blob (see the texture's dwell time)"
-              >
-                <span className={styles.pauseDot} /> Pauses
-              </span>
-            )}
+            <LegendView
+              legend={legendFor(result, mode, overhangLimit)}
+              pauses={mode === 'feature' && result.dwell.some((d) => d > 0)}
+            />
           </>
         )}
         {view === 'model' && !painting && (
@@ -135,22 +159,6 @@ export function ViewBar() {
               </span>
             )}
           </>
-        )}
-        {design && (
-          <Check
-            label="Shape handles"
-            title={
-              view === 'model'
-                ? 'Handles to move, scale and rotate the sections of the drawn shape'
-                : 'Also show the shape handles in the Layers and Print preview'
-            }
-            checked={view === 'model' ? ui.showHandles : ui.showHandles && ui.handlesInPreview}
-            onChange={(v) =>
-              view === 'model'
-                ? ui.setShowHandles(v)
-                : (ui.setHandlesInPreview(v), v && ui.setShowHandles(true))
-            }
-          />
         )}
       </div>
       {painting && (

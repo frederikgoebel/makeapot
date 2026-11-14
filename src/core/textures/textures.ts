@@ -2,7 +2,7 @@ import type { TextureLayer } from '../types';
 import { curveAt, curveFast, type CurvePoint } from './curve';
 import { sampleImage, sampleMask } from './mask';
 import { placedUV } from './placement';
-import { patternMask } from './noise';
+import { DEFAULT_PATTERN, patternMask } from './noise';
 
 export interface TexCtx {
   z: number;
@@ -71,7 +71,12 @@ function heightMask(l: TextureLayer, z: number, H: number): number {
 
 /** True when a texture uses a curvature mask, so callers know to compute the contour curvature. */
 export const needsCurvature = (layers: TextureLayer[]): boolean =>
-  layers.some((l) => l.enabled && l.maskPattern?.kind === 'curvature');
+  layers.some(
+    (l) =>
+      l.enabled &&
+      (l.maskPattern?.kind === 'curvature' ||
+        (l.type === 'offset' && l.pattern?.kind === 'curvature')),
+  );
 
 /** Painted mask times pattern mask (noise, stripes, image ...) at a point; 1 where there is none. */
 function maskValue(l: TextureLayer, c: TexCtx): number {
@@ -95,7 +100,7 @@ function decalValue(l: TextureLayer, c: TexCtx): number {
 }
 
 function blendInto(off: number, value: number, m: number, blend: TextureLayer['blend']): number {
-  // 'clip' adds, weighted by the layer above (already in m)
+  // 'clip' / 'clipOut' add, weighted by the layer above (already in m)
   if (blend === 'max') return off + (Math.max(off, value) - off) * m;
   if (blend === 'replace') return off + (value - off) * m;
   return off + value * m;
@@ -205,8 +210,8 @@ export function radialOffset(layers: TextureLayer[], c: TexCtx): number {
     if (!t) continue;
     const value = t[0];
     let m = t[1];
-    if (l.blend === 'clip') {
-      m *= strengthAbove(layers, i, c);
+    if (l.blend === 'clip' || l.blend === 'clipOut') {
+      m *= clipWeight(l, layers, i, c);
       if (m === 0) continue;
     }
     off = blendInto(off, value, m, l.blend);
@@ -275,6 +280,16 @@ function offsetTerms(l: TextureLayer, c: TexCtx, gate: number): [number, number]
       v = decalValue(l, c);
       if (v < 0) return null;
       break;
+    case 'offset':
+      // the pattern 0..1 itself is the offset: out by the strength (in, when negative);
+      // an image pattern without a picture yet does nothing
+      if (l.pattern?.kind === 'image' && !l.patternImage) return null;
+      v = patternMask(
+        l.pattern ?? DEFAULT_PATTERN,
+        { ang: c.ang, rad: c.rad, z: c.z, H: c.H, u: c.u, v: c.v, curv: c.curv },
+        l.patternImage,
+      );
+      break;
   }
   return [l.amplitude * v, m];
 }
@@ -297,8 +312,18 @@ function layerStrength(layers: TextureLayer[], i: number, c: TexCtx): number {
     const t = offsetTerms(l, c, gate);
     st = t && l.amplitude !== 0 ? Math.min(1, Math.abs(t[0] / l.amplitude)) * Math.min(1, t[1]) : 0;
   }
-  if (st > 0 && l.blend === 'clip') st *= strengthAbove(layers, i, c);
+  if (st > 0) st *= clipWeight(l, layers, i, c);
   return st;
+}
+
+/**
+ * How much a layer is let through by the layer above: 'clip' only where that one applies,
+ * 'clipOut' only where it does not; 1 for the other blend modes.
+ */
+function clipWeight(l: TextureLayer, layers: TextureLayer[], i: number, c: TexCtx): number {
+  if (l.blend === 'clip') return strengthAbove(layers, i, c);
+  if (l.blend === 'clipOut') return 1 - strengthAbove(layers, i, c);
+  return 1;
 }
 
 /** Strength of the nearest enabled layer above layer i (earlier in the list); 0 if none. */
@@ -343,7 +368,7 @@ export function dwellSeconds(
     // soft edges, the start fade-in, and the painted mask (a half-painted spot gets half the dwell)
     let m = heightMask(l, c.z, c.H) * gate;
     m *= maskValue(l, c);
-    if (m > 0 && l.blend === 'clip') m *= strengthAbove(layers, i, c);
+    if (m > 0) m *= clipWeight(l, layers, i, c);
     if (l.amplitude * m < 0.02) continue;
     const every = l.wavelength > 0 ? Math.max(1, Math.round(l.wavelength / layerHeight)) : 1;
     const layer = Math.floor(c.z / layerHeight + 1e-6);
@@ -377,7 +402,7 @@ export function flowFactor(layers: TextureLayer[], c: TexCtx): number {
     let m = heightMask(l, c.z, c.H) * gate;
     if (m === 0) continue;
     m *= maskValue(l, c);
-    if (m > 0 && l.blend === 'clip') m *= strengthAbove(layers, i, c);
+    if (m > 0) m *= clipWeight(l, layers, i, c);
     if (m === 0) continue;
     const wavy = l.count > 0 || l.wavelength > 0;
     const v = wavy

@@ -61,6 +61,27 @@ export class PathBuilder {
     return c;
   }
 
+  /**
+   * Append another builder's points (a wall built on its own). Its first point was made a travel
+   * because that builder started empty; after points of this one it is drawn as `firstFeature`.
+   */
+  append(o: PathBuilder, firstFeature: number): void {
+    const had = this.n;
+    while (this.cap < this.n + o.n) this.grow();
+    const n = o.n;
+    this.xyz.set(o.xyz.subarray(0, 3 * n), 3 * had);
+    this.feature.set(o.feature.subarray(0, n), had);
+    this.speed.set(o.speed.subarray(0, n), had);
+    this.width.set(o.width.subarray(0, n), had);
+    this.overhang.set(o.overhang.subarray(0, n), had);
+    this.dwell.set(o.dwell.subarray(0, n), had);
+    this.lift.set(o.lift.subarray(0, n), had);
+    this.thick.set(o.thick.subarray(0, n), had);
+    this.flow.set(o.flow.subarray(0, n), had);
+    this.n += n;
+    if (had > 0 && n > 0) this.feature[had] = firstFeature;
+  }
+
   private grow(): void {
     const cap = this.cap * 2;
     const g64 = (a: Float64Array, k = 1) => {

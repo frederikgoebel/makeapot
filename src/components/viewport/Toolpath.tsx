@@ -16,6 +16,7 @@ import type { ToolpathResult } from '../../core/types';
 import { useSliceStore } from '../../store/sliceStore';
 import { useUiStore, type ColorMode } from '../../store/uiStore';
 import { buildBeadMesh } from './beadGeometry';
+import { clipByLayerFrom, clipLinesByLayerFrom, useLayerFromClip } from './layerClip';
 import { visiblePointCount } from './pathUtils';
 import { useEffectiveView } from './useEffectiveView';
 import { colorModesFor, pointColors } from './toolpathColors';
@@ -63,6 +64,7 @@ function buildLines(
     linewidth: LINE_PX,
     alphaToCoverage: true,
   });
+  clipLinesByLayerFrom(material);
   const object = new LineSegments2(geometry, material);
   object.frustumCulled = false;
   return { object, material };
@@ -75,6 +77,7 @@ export function Toolpath() {
   const view = useEffectiveView();
   const picked = useUiStore((s) => s.colorMode);
   const layer = useUiStore((s) => s.layer);
+  useLayerFromClip();
   const showBeads = useUiStore((s) => s.showBeads);
 
   const mode = useMemo(
@@ -98,7 +101,7 @@ export function Toolpath() {
     return buildBeadMesh(result, layerHeight, 0.2, colors);
   }, [result, showBeads, view, mode, layerHeight, overhangLimit]);
   const beadMaterial = useMemo(
-    () => new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }),
+    () => clipByLayerFrom(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide })),
     [],
   );
   useEffect(() => () => beadMaterial.dispose(), [beadMaterial]);
@@ -113,8 +116,9 @@ export function Toolpath() {
   }, [beads, result, layer, layerHeight, invalidate]);
 
   // pauses (clay blobs): a bright dot at every point where the nozzle stands still extruding
+  // (only with the Floor / wall colours, where the legend lists them)
   const pauses = useMemo(() => {
-    if (!result || !shown) return null;
+    if (!result || !shown || mode !== 'feature') return null;
     const idx: number[] = [];
     for (let i = 0; i < result.count; i++) if (result.dwell[i] > 0) idx.push(i);
     if (!idx.length) return null;
@@ -130,10 +134,11 @@ export function Toolpath() {
       alphaTest: 0.4,
       transparent: true,
     });
+    clipByLayerFrom(material);
     const object = new Points(geometry, material);
     object.frustumCulled = false;
     return { object, geometry, material, idx };
-  }, [result, shown]);
+  }, [result, shown, mode]);
   useEffect(
     () => () => {
       pauses?.geometry.dispose();

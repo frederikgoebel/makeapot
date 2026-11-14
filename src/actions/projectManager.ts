@@ -81,6 +81,7 @@ export function renderProjectIcon(p: ProjectData): ProjectIcon | undefined {
       mask: p.masks[t.id] ?? null,
       image: p.images[t.id] ?? null,
       maskImage: p.images[`${t.id}~mask`] ?? null,
+      patternImage: p.images[`${t.id}~pat`] ?? null,
     }));
     const { printer, nozzle, clay } = p.profiles;
     const s = resolveSliceSettings(printer, nozzle, clay, p.print, textures);

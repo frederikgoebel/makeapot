@@ -30,6 +30,11 @@ export function Viewport({ mesh }: { mesh: Float32Array | null }) {
         frameloop="demand"
         gl={{ antialias: true }}
         camera={{ fov: 40, near: 1, far: 6000, up: [0, 0, 1], position: [260, -320, 220] }}
+        // a click (not a drag) that hits no handle: no section selected any more
+        onPointerMissed={(e) => {
+          if (e.button === 0 && useUiStore.getState().paint.textureId === null)
+            useUiStore.getState().setShapeSection(null);
+        }}
       >
         <color attach="background" args={['#161311']} />
         <Bed />

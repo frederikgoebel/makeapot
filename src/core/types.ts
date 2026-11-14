@@ -8,11 +8,24 @@ import type { BeadArrays } from './beadArrays';
 import type { CurvePoint } from './textures/curve';
 
 export type TextureType =
-  'fuzzy' | 'wave' | 'zigzag' | 'ribs' | 'twist' | 'blobs' | 'decal' | 'ledge' | 'sling' | 'flow';
+  | 'fuzzy'
+  | 'wave'
+  | 'zigzag'
+  | 'ribs'
+  | 'twist'
+  | 'blobs'
+  | 'decal'
+  | 'ledge'
+  | 'sling'
+  | 'flow'
+  | 'offset';
 
 /** How a texture layer combines with the layers before it. */
-/** clip: only where the layer above applies (like a clipping mask), added */
-export type BlendMode = 'add' | 'max' | 'replace' | 'clip';
+/**
+ * clip: only where the layer above applies (like a clipping mask), added;
+ * clipOut: only where the layer above does not apply
+ */
+export type BlendMode = 'add' | 'max' | 'replace' | 'clip' | 'clipOut';
 
 /**
  * Painted texture influence in "unwrapped" model space:
@@ -58,6 +71,10 @@ export interface TextureLayer {
   maskPattern?: MaskPattern | null;
   /** the picture for a maskPattern of kind image (attached from the image store) */
   maskImage?: Mask | null;
+  /** offset: the pattern (as for masks) that pushes the wall out (or in, negative strength) */
+  pattern?: MaskPattern | null;
+  /** runtime only: the offset pattern's picture (image store `<id>~pat`) */
+  patternImage?: Mask | null;
   /** outdent: how far out it goes over the texture's height range (x = height, y = outdent) */
   curveV?: CurvePoint[];
   /** outdent: strength around the object (x = angle 0..1 from +X, y = outdent) */

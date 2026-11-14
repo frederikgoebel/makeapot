@@ -75,7 +75,7 @@ export function TopView() {
   if (!shape) return null;
 
   const secs = shape.sections;
-  const si = Math.min(secIdx, secs.length - 1);
+  const si = Math.min(secIdx ?? 0, secs.length - 1);
   const sec = secs[si];
   const vi = Math.min(vIdx, sec.verts.length - 1);
   let ext = 40;

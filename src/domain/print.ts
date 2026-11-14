@@ -1,3 +1,4 @@
+import { DEFAULT_PATTERN } from '../core/textures/noise';
 import type { CurvePoint } from '../core/textures/curve';
 import type {
   FloorPattern,
@@ -92,6 +93,7 @@ export const TEXTURE_NAMES: Record<TextureType, string> = {
   sling: 'Slings',
   flow: 'Flow',
   decal: 'Decal',
+  offset: 'Offset',
 };
 
 /** Outdent presets: out layer by layer, then back in slowly or in one go (bridging the gap). */
@@ -157,6 +159,8 @@ export function newTexture(type: TextureType): TextureLayer {
       return { ...base, amplitude: 90, count: 0 };
     case 'decal':
       return { ...base, amplitude: 1.5 };
+    case 'offset':
+      return { ...base, amplitude: 2, pattern: { ...DEFAULT_PATTERN } };
     case 'blobs':
       return { ...base, amplitude: 1.5, count: 12, wavelength: 8, lift: 0 };
     case 'ledge':

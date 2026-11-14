@@ -246,6 +246,17 @@ export const FIELDS: Record<TextureType, TexField[]> = {
       hint: "How far the picture's light areas stand out of the wall, in mm. Negative = they sink in.",
     },
   ],
+  offset: [
+    {
+      key: 'amplitude',
+      label: 'Offset',
+      min: -15,
+      max: 15,
+      step: 0.1,
+      unit: 'mm',
+      hint: 'How far the wall moves where the pattern is full (white), in mm: positive = outwards, negative = inwards. Where the pattern is 0 the wall stays.',
+    },
+  ],
   flow: [
     {
       key: 'amplitude',
@@ -293,4 +304,5 @@ export const BLENDS: readonly (readonly [BlendMode, string])[] = [
   ['max', 'Max (higher one wins)'],
   ['replace', 'Replace (overrides layers above)'],
   ['clip', 'Mask by layer above (only where it applies)'],
+  ['clipOut', 'Mask by layer above, inverted (only where it does not)'],
 ];

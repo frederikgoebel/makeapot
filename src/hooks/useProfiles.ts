@@ -37,6 +37,7 @@ export function useSliceSettings(): SliceSettings {
           mask: masks[t.id] ?? null,
           image: images[t.id] ?? null,
           maskImage: images[`${t.id}~mask`] ?? null,
+          patternImage: images[`${t.id}~pat`] ?? null,
         })),
       ),
     // maskVersion: strokes mutate mask data in place, then bump the version

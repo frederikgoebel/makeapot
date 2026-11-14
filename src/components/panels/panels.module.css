@@ -453,3 +453,35 @@
   background: #000;
   image-rendering: auto;
 }
+
+/* New project with download-all / upload icon buttons beside it */
+.newRow {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+.newRow .newProject {
+  flex: 1;
+}
+.iconWrap {
+  display: flex;
+}
+.iconAction {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text);
+  cursor: pointer;
+}
+.iconAction:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.iconAction:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

@@ -1,4 +1,5 @@
-import type { SliceSettings, ToolpathResult } from '../types';
+import { FEATURE_WALL, type SliceSettings, type ToolpathResult } from '../types';
+import type { Pt } from './infill';
 import { addFloor } from './floor';
 import { PathBuilder } from './PathBuilder';
 import { buildRings, floorBelowLayers, floorLayerCount, type RingSet } from './rings';
@@ -34,7 +35,35 @@ const ringKey = (s: SliceSettings) =>
     s.sampleMm,
   ]);
 
-/** Everything but the textures (the floor never carries them). */
+/** Points of the first wall loop (one layer) of a wall built on its own. */
+function firstLoop(wall: PathBuilder, h: number): Pt[] | undefined {
+  const n = wall.count;
+  if (n < 3) return undefined;
+  const z0 = wall.xyz[2];
+  const out: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    if (wall.xyz[3 * i + 2] > z0 + h * 0.999) break;
+    const x = wall.xyz[3 * i];
+    const y = wall.xyz[3 * i + 1];
+    const last = out[out.length - 1];
+    // blobs stand still: one point each
+    if (!last || Math.hypot(x - last[0], y - last[1]) > 1e-4) out.push([x, y]);
+  }
+  return out.length >= 3 ? out : undefined;
+}
+
+/** A short fingerprint of the floor outline (it changes only when the bottom texture does). */
+function outlineKey(o: Pt[] | undefined): string {
+  if (!o) return '';
+  let h = 2166136261;
+  for (const [x, y] of o) {
+    h = Math.imul(h ^ Math.round(x * 1000), 16777619);
+    h = Math.imul(h ^ Math.round(y * 1000), 16777619);
+  }
+  return `|${o.length}:${h >>> 0}`;
+}
+
+/** Everything but the textures (the floor never carries them; its outline is keyed apart). */
 const floorKey = (s: SliceSettings) => JSON.stringify({ ...s, textures: undefined });
 
 /**
@@ -68,24 +97,42 @@ export function runPipeline(
   // the stages add warnings to the set: never into the cached one
   const set: RingSet = { ...base, warnings: [...base.warnings] };
 
+  // Spiral / layered / follow walls are built first: the floor then fills the first wall layer
+  // as it is printed, textures and all (a displaced wall still stands on floor). Solid walls
+  // route their own moves from the floor's end, so they come after the floor as before.
+  const solid = s.mode === 'normal';
+  let wall: PathBuilder | null = null;
+  let outline: Pt[] | undefined;
+  if (!solid) {
+    wall = new PathBuilder(s, Math.ceil(set.N * (set.layers + 2) * 1.3));
+    if (s.topCurves === 'follow') set.warnings.push(...addVariableWall(wall, set, s));
+    else addWall(wall, set, s);
+    // only when a texture moves the wall (blobs and flow leave it where it is)
+    const moves = s.textures.some((t) => t.enabled && t.type !== 'blobs' && t.type !== 'flow');
+    if (moves) outline = firstLoop(wall, s.layerHeight);
+  }
+
   let path: PathBuilder;
-  const fk = cache ? floorKey(s) : '';
+  const fk = cache ? floorKey(s) + outlineKey(outline) : '';
+  const wallWarnings = set.warnings.slice(base.warnings.length);
   if (cache?.floor && cache.floorKey === fk) {
     path = cache.floor.path.clone(s);
-    set.warnings = [...cache.floor.warnings];
+    set.warnings = [...cache.floor.warnings, ...wallWarnings];
   } else {
     path = new PathBuilder(s, Math.ceil(set.N * (set.layers + 4) * 1.3));
-    addFloor(path, set, s);
+    set.warnings = [...base.warnings];
+    addFloor(path, set, s, outline);
     if (s.pauseAfterFloor && floorLayerCount(s) > 0) path.pauseAt = path.count;
+    const floorWarnings = [...set.warnings];
+    set.warnings = [...floorWarnings, ...wallWarnings];
     if (cache) {
-      cache.floor = { path: path.clone(), warnings: [...set.warnings] };
+      cache.floor = { path: path.clone(), warnings: floorWarnings };
       cache.floorKey = fk;
     }
   }
 
-  if (s.mode === 'normal') addNormalWall(path, set, s);
-  else if (s.topCurves === 'follow') set.warnings.push(...addVariableWall(path, set, s));
-  else addWall(path, set, s);
+  if (solid) addNormalWall(path, set, s);
+  else if (wall) path.append(wall, FEATURE_WALL);
 
   const layers = set.layers + floorBelowLayers(s);
   const pauseS = path.pauseAt > 0 ? s.pauseSeconds : 0;

@@ -266,6 +266,42 @@ describe('mask by layer above', () => {
     expect(alone).toBeGreaterThan(4);
     expect(radialOffset(both, mid)).toBeCloseTo(alone + alone / 5, 3);
   });
+  it('inverted: applies a wave only where the outdent above is not', () => {
+    const outdent = {
+      ...newTexture('ledge'),
+      ...full,
+      id: 'o',
+      amplitude: 5,
+      count: 1,
+      wavelength: 60,
+      curveV: [
+        [0, 1],
+        [1, 1],
+      ] as [number, number][],
+      curveA: [
+        [0, 0],
+        [0.4, 0],
+        [0.5, 1],
+        [0.6, 0],
+        [1, 0],
+      ] as [number, number][],
+    };
+    const wave = {
+      ...newTexture('wave'),
+      ...full,
+      id: 'w',
+      amplitude: 1,
+      count: 40,
+      wavelength: 0,
+      blend: 'clipOut' as const,
+    };
+    // far from the outdent: the wave on its own (a crest at t = 1/160 + k/40)
+    const far = ctx(0.1 + 1 / 160);
+    expect(radialOffset([outdent, wave], far)).toBeCloseTo(radialOffset([wave], far), 6);
+    // right in the outdent's middle (full strength) there is no wave
+    const mid = ctx(0.5);
+    expect(radialOffset([outdent, wave], mid)).toBeCloseTo(radialOffset([outdent], mid), 3);
+  });
   it('places blobs only where the layer above is', () => {
     const band = {
       ...newTexture('wave'),

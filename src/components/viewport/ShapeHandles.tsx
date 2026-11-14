@@ -19,13 +19,14 @@ import { useModelPanelVisible } from '../../store/layoutStore';
 import { useModelStore } from '../../store/modelStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useUiStore } from '../../store/uiStore';
-import { useEffectiveView } from './useEffectiveView';
 import styles from './viewport.module.css';
 
 /** Handle size in screen terms: grows with camera distance. */
 const SCREEN_SCALE = 0.0022;
 const LOOP_POINTS = 96;
 const ORANGE = '#ff8a4c';
+/** a section whose handle is hovered */
+const HOVER = '#ffd2a8';
 const PALE = '#f3e1d2';
 const AXIS = { x: '#e5484d', y: '#3fb950', z: '#4c8dff' } as const;
 
@@ -482,9 +483,12 @@ export function ShapeHandles() {
   const designing = useModelStore((s) => s.source === 'design');
   const panelVisible = useModelPanelVisible();
   const selected = useUiStore((s) => s.shapeSection);
+  /** the section whose sphere is under the pointer: its outline lights up */
+  // remembered with the selection it happened under: once the selection changes (a selected
+  // section's sphere disappears under the pointer, so its pointer-out never comes) it is gone
+  const [hover2, setHover2] = useState<{ i: number; under: number | null } | null>(null);
+  const hot = hover2 && hover2.under === selected ? hover2.i : null;
   const show = useUiStore((s) => s.showHandles);
-  const inPreview = useUiStore((s) => s.handlesInPreview);
-  const view = useEffectiveView();
   const scalePct = useSettingsStore((s) => s.print.scalePct);
   const shrinkagePct = useActiveProfile('clay').shrinkagePct;
   const k = meshScale({ scalePct, shrinkagePct });
@@ -518,10 +522,9 @@ export function ShapeHandles() {
     });
   }, [shape, k, angleAt]);
 
-  if (!shape || !designing || !show || !panelVisible || (view !== 'model' && !inPreview))
-    return null;
+  if (!shape || !designing || !show || !panelVisible) return null;
 
-  const sel = Math.min(selected, shape.sections.length - 1);
+  const sel = selected === null ? -1 : Math.min(selected, shape.sections.length - 1);
   const secs = shape.sections;
 
   const commit = (i: number, next: ShapeSection) => {
@@ -535,8 +538,8 @@ export function ShapeHandles() {
   };
 
   const lo = sel > 0 ? secs[sel - 1].z + MIN_GAP : 0;
-  const hi = sel === secs.length - 1 ? Infinity : secs[sel + 1].z - MIN_GAP;
-  const zRange: [number, number] = sel === 0 ? [0, 0] : [lo, hi];
+  const hi = sel < 0 || sel === secs.length - 1 ? Infinity : secs[sel + 1].z - MIN_GAP;
+  const zRange: [number, number] = sel <= 0 ? [0, 0] : [lo, hi];
 
   return (
     <group>
@@ -544,8 +547,8 @@ export function ShapeHandles() {
         <Line
           key={`l${i}`}
           points={pts}
-          color={i === sel ? ORANGE : '#5aa9ff'}
-          lineWidth={i === sel ? 2 : 1}
+          color={i === sel ? ORANGE : i === hot ? HOVER : '#5aa9ff'}
+          lineWidth={i === sel || i === hot ? 2.5 : 1}
           depthTest={false}
           renderOrder={19}
         />
@@ -559,25 +562,35 @@ export function ShapeHandles() {
               renderOrder={20}
               onPointerDown={(e: ThreeEvent<PointerEvent>) => {
                 e.stopPropagation();
+                hover(false);
+                setHover2(null);
                 useUiStore.getState().setShapeSection(i);
               }}
-              onPointerOver={() => hover(true)}
-              onPointerOut={() => hover(false)}
+              onPointerOver={() => {
+                hover(true);
+                setHover2({ i, under: selected });
+              }}
+              onPointerOut={() => {
+                hover(false);
+                setHover2((h) => (h?.i === i ? null : h));
+              }}
             >
-              <sphereGeometry args={[3.2, 20, 14]} />
-              <meshBasicMaterial color={PALE} depthTest={false} transparent />
+              <sphereGeometry args={[i === hot ? 4 : 3.2, 20, 14]} />
+              <meshBasicMaterial color={i === hot ? HOVER : PALE} depthTest={false} transparent />
             </mesh>
           </Screen>
         );
       })}
-      <Gizmo
-        key={sel}
-        sec={secs[sel]}
-        k={k}
-        ang={angleAt(secs[sel].z)}
-        zRange={zRange}
-        onChange={(next) => commit(sel, next)}
-      />
+      {sel >= 0 && (
+        <Gizmo
+          key={sel}
+          sec={secs[sel]}
+          k={k}
+          ang={angleAt(secs[sel].z)}
+          zRange={zRange}
+          onChange={(next) => commit(sel, next)}
+        />
+      )}
     </group>
   );
 }

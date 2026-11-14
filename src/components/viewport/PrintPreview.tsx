@@ -15,6 +15,7 @@ import { useSliceStore } from '../../store/sliceStore';
 import { useUiStore } from '../../store/uiStore';
 import { buildBeadMesh } from './beadGeometry';
 import { createClayMaterial, createGrainTexture } from './clayMaterial';
+import { clipByLayerFrom } from './layerClip';
 import { visiblePointCount } from './pathUtils';
 import { useEffectiveView } from './useEffectiveView';
 
@@ -103,7 +104,7 @@ export function PrintPreview() {
   const layerHeight = settings?.layerHeight ?? 1;
 
   const grain = useMemo(() => createGrainTexture(), []);
-  const material = useMemo(() => createClayMaterial(grain), [grain]);
+  const material = useMemo(() => clipByLayerFrom(createClayMaterial(grain)), [grain]);
   useEffect(() => {
     material.color.set(clayColor);
     invalidate();

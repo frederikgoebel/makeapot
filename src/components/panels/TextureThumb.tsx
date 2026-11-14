@@ -22,6 +22,7 @@ export function TextureThumb({ tex }: { tex: TextureLayer }) {
   const version = useMaskStore((s) => (s.masks[tex.id] ? s.version : 0));
   const image = useImageStore((s) => s.images[tex.id]);
   const maskImage = useImageStore((s) => s.images[`${tex.id}~mask`]);
+  const patternImage = useImageStore((s) => s.images[`${tex.id}~pat`]);
   const { layerHeight, textureFadeIn } = settings;
 
   useEffect(() => {
@@ -35,7 +36,13 @@ export function TextureThumb({ tex }: { tex: TextureLayer }) {
       if (!prev) return;
       const pixels = renderTextureThumb(
         prev.set,
-        { ...tex, mask: mask ?? null, image: image ?? null, maskImage: maskImage ?? null },
+        {
+          ...tex,
+          mask: mask ?? null,
+          image: image ?? null,
+          maskImage: maskImage ?? null,
+          patternImage: patternImage ?? null,
+        },
         {
           width: W,
           height: H,
@@ -50,7 +57,18 @@ export function TextureThumb({ tex }: { tex: TextureLayer }) {
     return () => clearTimeout(timer);
     // `settings` only feeds the one-off coarse slice; the values that matter are listed
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mesh, tex, mask, image, maskImage, version, layerHeight, textureFadeIn, clay.color]);
+  }, [
+    mesh,
+    tex,
+    mask,
+    image,
+    maskImage,
+    patternImage,
+    version,
+    layerHeight,
+    textureFadeIn,
+    clay.color,
+  ]);
 
   return (
     <canvas

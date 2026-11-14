@@ -131,3 +131,79 @@ export function colorModesFor(res: ToolpathResult): ColorMode[] {
   if (t1 - t0 > 0.02) modes.push('thickness');
   return modes;
 }
+
+/** What the current colour mode means, for the legend under the view options. */
+export type Legend =
+  | { kind: 'gradient'; from: string; to: string; lo: string; hi: string }
+  | { kind: 'swatches'; items: { color: string; label: string }[] };
+
+const hex = (col: Color) => `#${col.getHexString()}`;
+
+export function legendFor(res: ToolpathResult, mode: ColorMode, overhangLimit: number): Legend {
+  const fmt = (v: number, d = 0) => v.toFixed(d);
+  switch (mode) {
+    case 'height':
+      return {
+        kind: 'gradient',
+        from: hex(HEIGHT_LOW),
+        to: hex(HEIGHT_HIGH),
+        lo: '0 mm',
+        hi: `${fmt(res.stats.heightMm)} mm`,
+      };
+    case 'feature': {
+      const has = new Set(res.feature);
+      const items = [
+        [FEATURE_FLOOR, FLOOR, 'Floor'],
+        [FEATURE_WALL, WALL, 'Wall'],
+        [FEATURE_TOP, TOP, 'Top'],
+        [FEATURE_INFILL, FILL, 'Infill'],
+        [0, TRAVEL, 'Travel'],
+      ] as const;
+      return {
+        kind: 'swatches',
+        items: items
+          .filter(([f]) => has.has(f))
+          .map(([, col, label]) => ({ color: hex(col), label })),
+      };
+    }
+    case 'overhang':
+      return {
+        kind: 'swatches',
+        items: [
+          { color: hex(OH_OK), label: `under ${fmt(overhangLimit * 0.6)}°` },
+          { color: hex(OH_WARN), label: `${fmt(overhangLimit * 0.6)}–${fmt(overhangLimit)}°` },
+          { color: hex(OH_BAD), label: `over ${fmt(overhangLimit)}°` },
+        ],
+      };
+    case 'speed': {
+      const [a, b] = range(res.speed, res.count);
+      return {
+        kind: 'gradient',
+        from: hex(SPEED_SLOW),
+        to: hex(SPEED_FAST),
+        lo: `${fmt(a)} mm/s`,
+        hi: `${fmt(b)} mm/s`,
+      };
+    }
+    case 'width': {
+      const [a, b] = range(res.width, res.count);
+      return {
+        kind: 'gradient',
+        from: hex(WIDTH_THIN),
+        to: hex(WIDTH_WIDE),
+        lo: `${fmt(a, 1)} mm`,
+        hi: `${fmt(b, 1)} mm`,
+      };
+    }
+    case 'thickness': {
+      const [a, b] = thicknessRange(res);
+      return {
+        kind: 'gradient',
+        from: hex(THICK_THIN),
+        to: hex(THICK_THICK),
+        lo: `${fmt(a, 2)} mm`,
+        hi: `${fmt(b, 2)} mm`,
+      };
+    }
+  }
+}

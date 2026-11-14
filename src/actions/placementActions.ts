@@ -2,6 +2,7 @@ import { DEFAULT_PLACEMENT } from '../core/textures/placement';
 import { pauseHistory } from '../store/historyStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useUiStore } from '../store/uiStore';
+import type { TextureLayer } from '../core/types';
 
 /**
  * Placing a decal or an image mask: while the pointer is over the model the picture follows it
@@ -16,10 +17,13 @@ interface Pending {
 }
 let pending: Pending | null = null;
 
+/** The pattern whose picture is placed: an Offset texture's own pattern, else the mask pattern. */
+const placedField = (t: TextureLayer) => (t.type === 'offset' ? 'pattern' : 'maskPattern');
+
 function where(id: string, image: boolean): { angle: number; zc: number } | null {
   const t = useSettingsStore.getState().textures.find((x) => x.id === id);
   if (!t) return null;
-  const p = image ? (t.maskPattern?.place ?? DEFAULT_PLACEMENT) : t;
+  const p = image ? (t[placedField(t)]?.place ?? DEFAULT_PLACEMENT) : t;
   return { angle: p.angle, zc: p.zc };
 }
 
@@ -29,12 +33,10 @@ function moveTo(id: string, image: boolean, angle: number, zc: number): void {
   if (!t) return;
   const cur = where(id, image);
   if (cur && cur.angle === angle && cur.zc === zc) return;
-  if (image && t.maskPattern)
+  const pat = t[placedField(t)];
+  if (image && pat)
     st.patchTexture(id, {
-      maskPattern: {
-        ...t.maskPattern,
-        place: { ...(t.maskPattern.place ?? DEFAULT_PLACEMENT), angle, zc },
-      },
+      [placedField(t)]: { ...pat, place: { ...(pat.place ?? DEFAULT_PLACEMENT), angle, zc } },
     });
   else if (!image) st.patchTexture(id, { angle, zc });
 }

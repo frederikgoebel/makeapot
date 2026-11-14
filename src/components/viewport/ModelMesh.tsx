@@ -88,9 +88,12 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
 
   // the painted texture's pattern mask (noise, stripes, image, curvature) shown with the paint
   const settings = useSliceSettings();
-  const pattern = useDebouncedValue(showMask ? (paintTex?.maskPattern ?? null) : null, 60);
+  // placing an Offset texture's picture shows its own pattern, else the mask pattern
+  const ownPattern = paintTex?.type === 'offset' && paint.placeImage;
+  const shownPattern = ownPattern ? paintTex.pattern : paintTex?.maskPattern;
+  const pattern = useDebouncedValue(showMask ? (shownPattern ?? null) : null, 60);
   const patternImage = useImageStore((s) =>
-    paint.textureId ? s.images[`${paint.textureId}~mask`] : undefined,
+    paint.textureId ? s.images[`${paint.textureId}${ownPattern ? '~pat' : '~mask'}`] : undefined,
   );
   const imagePattern = pattern?.kind === 'image';
   const patTexture = useMemo(
@@ -112,8 +115,7 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
   // stay sharp; they are placed around each layer's centre like the slicer does
   const decalTex = paintTex?.type === 'decal' ? paintTex : null;
   const decalImage = useImageStore((s) => (decalTex ? s.images[decalTex.id] : undefined));
-  const imgPattern =
-    showMask && paintTex?.maskPattern?.kind === 'image' ? paintTex.maskPattern : null;
+  const imgPattern = showMask && shownPattern?.kind === 'image' ? shownPattern : null;
   const picture: { image: Mask; place: ImagePlacement; invert: boolean; mode: 1 | 2 } | null =
     decalTex && decalImage
       ? { image: decalImage, place: decalTex, invert: decalTex.invert, mode: 1 }

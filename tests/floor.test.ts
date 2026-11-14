@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { runPipeline } from '../src/core/toolpath/pipeline';
-import { FEATURE_FLOOR, FEATURE_WALL } from '../src/core/types';
+import { FEATURE_FLOOR, FEATURE_WALL, type SliceSettings } from '../src/core/types';
+import { newTexture } from '../src/domain/print';
 import { lathe } from '../src/core/samples';
-import { testSettings } from './helpers';
+import { cylinder, testSettings } from './helpers';
 
 /** Closed prism of a plus shape: a centre square (half width a) with four arms out to `len`. */
 export function plusPrism(a = 8, len = 30, h = 20): Float32Array {
@@ -144,5 +145,24 @@ describe('inset floor leaves no gap', () => {
       (x, y) => (Math.abs(x) < 6 || Math.abs(y) < 6) && Math.abs(x) < 28 && Math.abs(y) < 28,
       'plus',
     );
+  });
+});
+
+describe('floor follows the textured wall', () => {
+  it('fills out to a wave pushed outwards', () => {
+    const wave = { ...newTexture('wave'), amplitude: 5, count: 6, wavelength: 0 };
+    const reach = (textures: SliceSettings['textures']) => {
+      const r = runPipeline(
+        cylinder(25, 30),
+        testSettings({ floorLayers: 2, floorPattern: 'insets', textures }),
+      );
+      let max = 0;
+      for (let i = 0; i < r.count; i++)
+        if (r.feature[i] === FEATURE_FLOOR)
+          max = Math.max(max, Math.hypot(r.xyz[3 * i], r.xyz[3 * i + 1]));
+      return max;
+    };
+    expect(reach([])).toBeLessThan(25);
+    expect(reach([wave])).toBeGreaterThan(26); // wave peaks at 30 mm, minus one inset spacing
   });
 });

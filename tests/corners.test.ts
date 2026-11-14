@@ -5,6 +5,7 @@ import {
   cornersMixed,
   insertVert,
   makeSection,
+  shapeMesh,
   removeVert,
   sectionOutline,
   setCornerAt,
@@ -54,5 +55,44 @@ describe('per-point corner radius', () => {
     const back = coerceShape(saved);
     expect(cornerAt(back.sections[0], 1)).toBe(9);
     expect(cornerAt(back.sections[0], 0)).toBe(4);
+  });
+});
+
+describe('caps of a deeply concave shape', () => {
+  it('fill the outline exactly, all facing out (no fan folding over itself)', () => {
+    // a C shape: the notch cuts past the middle
+    const c: Vec[] = [
+      [-30, -30],
+      [30, -30],
+      [30, -18],
+      [-10, -18],
+      [-10, 18],
+      [30, 18],
+      [30, 30],
+      [-30, 30],
+    ];
+    const spec = { sections: [makeSection(0, c, 0), makeSection(40, c, 0)], twist: 0 };
+    const mesh = shapeMesh(spec as never);
+    let bottom = 0;
+    let top = 0;
+    for (let i = 0; i < mesh.length; i += 9) {
+      const z = [mesh[i + 2], mesh[i + 5], mesh[i + 8]];
+      const flat = z.every((v) => v === z[0]);
+      if (!flat) continue;
+      const a =
+        ((mesh[i + 3] - mesh[i]) * (mesh[i + 7] - mesh[i + 1]) -
+          (mesh[i + 4] - mesh[i + 1]) * (mesh[i + 6] - mesh[i])) /
+        2;
+      if (z[0] === 0) {
+        expect(a).toBeLessThanOrEqual(1e-9); // facing down
+        bottom -= a;
+      } else {
+        expect(a).toBeGreaterThanOrEqual(-1e-9); // facing up
+        top += a;
+      }
+    }
+    const area = 60 * 60 - 40 * 36;
+    expect(bottom).toBeCloseTo(area, -1);
+    expect(top).toBeCloseTo(area, -1);
   });
 });

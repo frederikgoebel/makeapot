@@ -33,11 +33,15 @@ export function ShapeEditor() {
   const symX = useUiStore((s) => s.symX);
   const symY = useUiStore((s) => s.symY);
   const setSym = useUiStore((s) => s.setSym);
+  const showHandles = useUiStore((s) => s.showHandles);
+  const setShowHandles = useUiStore((s) => s.setShowHandles);
   const [applyAll, setApplyAll] = useState(false);
   if (!shape) return null;
 
   const secs = shape.sections;
-  const sel = Math.min(selIdx, secs.length - 1);
+  /** no section selected (clicked into empty space in the 3D view) */
+  const none = selIdx === null;
+  const sel = Math.min(selIdx ?? 0, secs.length - 1);
   const cur = secs[sel];
   const setSections = (next: ShapeSection[]) =>
     update({ ...shape, sections: normalizeSections(next) });
@@ -143,7 +147,7 @@ export function ShapeEditor() {
           .map((_, n) => secs.length - 1 - n)
           .map((i) => (
             <div key={i}>
-              <div className={i === sel ? styles.rowOn : styles.row}>
+              <div className={!none && i === sel ? styles.rowOn : styles.row}>
                 <button type="button" className={styles.pick} onClick={() => select(i)}>
                   P{i + 1}
                 </button>
@@ -166,12 +170,24 @@ export function ShapeEditor() {
                 <button
                   type="button"
                   className={styles.x}
-                  disabled={i === 0 || secs.length <= 2}
-                  title={i === 0 ? 'The bottom section cannot be deleted' : 'Delete section'}
+                  disabled={secs.length <= 2}
+                  title={
+                    secs.length <= 2
+                      ? 'A shape needs at least two sections'
+                      : i === 0
+                        ? 'Delete the bottom section (everything moves down to the bed)'
+                        : 'Delete section'
+                  }
                   aria-label={`Delete section ${i + 1}`}
                   onClick={() => {
-                    update({ ...shape, sections: secs.filter((_, k) => k !== i) });
-                    select(Math.max(0, Math.min(sel, secs.length - 2)));
+                    const rest = secs.filter((_, k) => k !== i);
+                    // without the bottom section the next one becomes the bottom, at the bed
+                    const drop = rest[0].z;
+                    update({
+                      ...shape,
+                      sections: drop > 0 ? rest.map((s) => ({ ...s, z: s.z - drop })) : rest,
+                    });
+                    if (!none) select(Math.max(0, Math.min(sel, secs.length - 2)));
                   }}
                 >
                   ×
@@ -195,72 +211,88 @@ export function ShapeEditor() {
             </div>
           ))}
       </div>
-      <div className={styles.group}>Section P{sel + 1}: top view</div>
-      <TopView />
-      {!cur.circle && (
+      <Toggle label="Show handles in 3D view" checked={showHandles} onChange={setShowHandles} />
+      {none ? (
+        <p className={styles.hint}>
+          Select a section (P1, P2 … above or its sphere in the 3D view) to edit its outline.
+        </p>
+      ) : (
         <>
-          <Toggle label="Mirror X (left ↔ right)" checked={symX} onChange={(v) => setSym('x', v)} />
-          <Toggle label="Mirror Y (top ↔ bottom)" checked={symY} onChange={(v) => setSym('y', v)} />
+          <div className={styles.group}>Section P{sel + 1}: top view</div>
+          <TopView />
+          {!cur.circle && (
+            <>
+              <Toggle
+                label="Mirror X (left ↔ right)"
+                checked={symX}
+                onChange={(v) => setSym('x', v)}
+              />
+              <Toggle
+                label="Mirror Y (top ↔ bottom)"
+                checked={symY}
+                onChange={(v) => setSym('y', v)}
+              />
+            </>
+          )}
+          <Toggle label="Perfect circle" checked={cur.circle !== null} onChange={setCircle} />
+          {!cur.circle && (
+            <>
+              <Slider
+                label="Points"
+                value={cur.verts.length}
+                min={MIN_VERTS}
+                max={24}
+                step={1}
+                hint="Replaces this outline with a regular polygon. Then drag the points to make it free-form."
+                onChange={regular}
+              />
+              <Slider
+                label="Corner radius"
+                value={cur.corner}
+                display={cornersMixed(cur) ? 'mixed' : undefined}
+                min={0}
+                max={80}
+                step={1}
+                unit="mm"
+                hint="Rounds the corners of this section's outline by this radius, in mm. Select a point in the top view and drag its small inner circle to give it its own radius (then this shows mixed); moving this slider again sets every point back to one radius."
+                onChange={(corner) =>
+                  applyAll
+                    ? setSections(secs.map((s) => ({ ...s, corner, corners: null })))
+                    : patch(sel, { corner, corners: null })
+                }
+              />
+              <Toggle
+                label="Apply corner radius to all sections"
+                checked={applyAll}
+                onChange={setApplyAll}
+              />
+            </>
+          )}
+          {cur.circle && (
+            <Slider
+              label="Radius"
+              value={cur.circle.r}
+              min={1}
+              max={300}
+              step={1}
+              unit="mm"
+              hint="Radius of this circular section, in mm."
+              onChange={(r) => patch(sel, { circle: { ...cur.circle!, r } })}
+            />
+          )}
+
+          <Slider
+            label="Layer rotation"
+            value={cur.rot}
+            min={-360}
+            max={360}
+            step={1}
+            unit="°"
+            hint="Turns this layer about its centre; the layers in between follow smoothly. Drag the ring in the 3D view for the same thing."
+            onChange={(rot) => patch(sel, { rot })}
+          />
         </>
       )}
-      <Toggle label="Perfect circle" checked={cur.circle !== null} onChange={setCircle} />
-      {!cur.circle && (
-        <>
-          <Slider
-            label="Points"
-            value={cur.verts.length}
-            min={MIN_VERTS}
-            max={24}
-            step={1}
-            hint="Replaces this outline with a regular polygon. Then drag the points to make it free-form."
-            onChange={regular}
-          />
-          <Slider
-            label="Corner radius"
-            value={cur.corner}
-            display={cornersMixed(cur) ? 'mixed' : undefined}
-            min={0}
-            max={80}
-            step={1}
-            unit="mm"
-            hint="Rounds the corners of this section's outline by this radius, in mm. Select a point in the top view and drag its small inner circle to give it its own radius (then this shows mixed); moving this slider again sets every point back to one radius."
-            onChange={(corner) =>
-              applyAll
-                ? setSections(secs.map((s) => ({ ...s, corner, corners: null })))
-                : patch(sel, { corner, corners: null })
-            }
-          />
-          <Toggle
-            label="Apply corner radius to all sections"
-            checked={applyAll}
-            onChange={setApplyAll}
-          />
-        </>
-      )}
-      {cur.circle && (
-        <Slider
-          label="Radius"
-          value={cur.circle.r}
-          min={1}
-          max={300}
-          step={1}
-          unit="mm"
-          hint="Radius of this circular section, in mm."
-          onChange={(r) => patch(sel, { circle: { ...cur.circle!, r } })}
-        />
-      )}
-
-      <Slider
-        label="Layer rotation"
-        value={cur.rot}
-        min={-360}
-        max={360}
-        step={1}
-        unit="°"
-        hint="Turns this layer about its centre; the layers in between follow smoothly. Drag the ring in the 3D view for the same thing."
-        onChange={(rot) => patch(sel, { rot })}
-      />
-
       <div className={styles.group}>Whole shape</div>
       <Slider
         label="Twist"
