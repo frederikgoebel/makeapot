@@ -2,7 +2,7 @@ import ClipperLib from 'clipper-lib';
 import { FEATURE_FLOOR, FEATURE_TRAVEL, FEATURE_WALL, type SliceSettings } from '../types';
 import { nominalWidth } from './bead';
 import type { PathBuilder } from './PathBuilder';
-import { floorLayerCount, type RingSet } from './rings';
+import { floorLayerCount, type Ring, type RingSet } from './rings';
 
 type Pt = [number, number];
 
@@ -48,6 +48,9 @@ export function addFloor(
   };
 
   let warnedSpiral = false;
+  // with a textured outline (or the floor below the model) every floor layer has the same
+  // contour: its offsets are worked out once
+  const insetMemo: { key?: Pt[] | Ring; loops: Pt[][][] } = { loops: [] };
   for (let j = 0; j < F; j++) {
     const ring = s.floorBelow ? set.rings[0] : set.rings[j];
     const z = (j + 1) * s.layerHeight;
@@ -74,7 +77,12 @@ export function addFloor(
 
     if (pattern === 'insets') {
       const fromTop = F - 1 - j;
-      const loops = insetLoops(offsets, spacing);
+      const key = outline ?? ring;
+      if (insetMemo.key !== key) {
+        insetMemo.key = key;
+        insetMemo.loops = insetLoops(offsets, spacing);
+      }
+      const loops = insetMemo.loops;
       if (fromTop % 2 === 0) {
         // inside out: innermost loops first, ending on the outer contour at the seam
         for (let i = loops.length - 1; i >= 0; i--)
@@ -109,6 +117,25 @@ export function addFloor(
 
 const SCALE = 1000; // clipper works on integers: micrometres
 
+type CPath = { X: number; Y: number }[];
+
+/** Offset closed paths by `d` mm (negative = inwards), round corners, tiny loops dropped. */
+function offsetPaths(paths: CPath[], d: number): CPath[] {
+  if (!paths.length) return [];
+  const co = new ClipperLib.ClipperOffset(2, 0.02 * SCALE);
+  co.AddPaths(paths, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+  const out: CPath[] = [];
+  co.Execute(out, d * SCALE);
+  // drop points closer than 20 µm (the round corners add many): keeps the next offset cheap
+  return ClipperLib.Clipper.CleanPolygons(out, 0.02 * SCALE).filter((p) => p.length > 2);
+}
+
+const fromPaths = (paths: CPath[], minArea: number): Pt[][] =>
+  paths
+    .map((p) => p.map((q): Pt => [q.X / SCALE, q.Y / SCALE]))
+    .map((p) => (area(p) < 0 ? p.reverse() : p)) // all counter-clockwise, like the walls
+    .filter((p) => p.length > 2 && Math.abs(area(p)) > minArea);
+
 /**
  * Polygon offsetting of one floor outline (clipper). Moving a contour inward point by point
  * along its normals folds over itself in concave corners and collapses in narrow arms; a real
@@ -116,14 +143,18 @@ const SCALE = 1000; // clipper works on integers: micrometres
  * inner corners.
  */
 class FloorOffsets {
-  private readonly poly: { X: number; Y: number }[];
-  constructor(outline: Pt[]) {
-    this.poly = outline.map(([x, y]) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) }));
+  /** the outline(s): one outer contour, or (top layers) outer contours with their holes */
+  readonly paths: CPath[];
+  constructor(outline: Pt[] | Pt[][]) {
+    const loops = (typeof outline[0]?.[0] === 'number' ? [outline] : outline) as Pt[][];
+    this.paths = loops.map((l) =>
+      l.map(([x, y]) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) })),
+    );
   }
   /** Loops (closed polygons, first point not repeated) at `d` mm inside the outline. */
   at(d: number, minArea = 0.5): Pt[][] {
     const co = new ClipperLib.ClipperOffset(2, 0.02 * SCALE);
-    co.AddPath(this.poly, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+    co.AddPaths(this.paths, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
     const out: { X: number; Y: number }[][] = [];
     co.Execute(out, -d * SCALE);
     return out
@@ -160,27 +191,17 @@ function convexHull(pts: Pt[]): Pt[] {
   return lower.slice(0, -1).concat(upper.slice(0, -1));
 }
 
-type CPath = { X: number; Y: number }[];
-const toPaths = (loops: Pt[][]): CPath[] =>
-  loops.map((p) => p.map(([x, y]) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) })));
-
 /**
- * The parts deeper than `d + spacing / 2` that the next level (at `d + spacing`, one bead wide
- * each side) does not reach: arms that collapse between two levels, the middle of a shape.
+ * The parts of `deep` (the area deeper than d + spacing / 2) that the next level `next` (at
+ * d + spacing, one bead wide each side) does not reach: arms that collapse between two levels,
+ * the middle of a shape.
  */
-function uncovered(offsets: FloorOffsets, d: number, spacing: number): Pt[][] {
-  const deep = toPaths(offsets.at(d + spacing / 2, 0));
+function uncovered(deep: CPath[], next: CPath[], spacing: number): Pt[][] {
   if (!deep.length) return [];
   const clip = new ClipperLib.Clipper();
   clip.AddPaths(deep, ClipperLib.PolyType.ptSubject, true);
-  const next = toPaths(offsets.at(d + spacing, 0));
-  if (next.length) {
-    const co = new ClipperLib.ClipperOffset(2, 0.02 * SCALE);
-    co.AddPaths(next, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
-    const covered: CPath[] = [];
-    co.Execute(covered, (spacing / 2) * SCALE);
-    clip.AddPaths(covered, ClipperLib.PolyType.ptClip, true);
-  }
+  const covered = offsetPaths(next, spacing / 2);
+  if (covered.length) clip.AddPaths(covered, ClipperLib.PolyType.ptClip, true);
   const res: CPath[] = [];
   clip.Execute(
     ClipperLib.ClipType.ctDifference,
@@ -188,9 +209,7 @@ function uncovered(offsets: FloorOffsets, d: number, spacing: number): Pt[][] {
     ClipperLib.PolyFillType.pftNonZero,
     ClipperLib.PolyFillType.pftNonZero,
   );
-  return res
-    .map((p) => p.map((q): Pt => [q.X / SCALE, q.Y / SCALE]))
-    .filter((p) => p.length > 2 && Math.abs(area(p)) > 0.15 * spacing * spacing);
+  return fromPaths(res, 0.15 * spacing * spacing);
 }
 
 /** A loop through the middle of a thin leftover piece (its deepest inset, just short of vanishing). */
@@ -207,17 +226,30 @@ function coreLoops(piece: Pt[], spacing: number): Pt[][] {
   return core.length ? core : [];
 }
 
-/** All concentric levels: level i holds the loops at i + 1 line spacings inside the contour. */
+/**
+ * All concentric levels: level i holds the loops at i + 1 line spacings inside the contour.
+ * Each inset is made from the one before it, half a spacing at a time (insetting by a and then
+ * by b is the same as by a + b): a small offset of an already smooth inset is many times faster
+ * than offsetting the jagged outline by the full depth, which clipper has to untangle.
+ */
 function insetLoops(offsets: FloorOffsets, spacing: number): Pt[][][] {
   const levels: Pt[][][] = [];
-  for (let i = 1; i < 600; i++) {
-    const loops = offsets.at(spacing * i);
+  const halfs: CPath[][] = []; // at (i + 0.5) spacings
+  const full: CPath[][] = []; // at (i + 1) spacings
+  let cur: CPath[] = offsets.paths;
+  for (let i = 0; i < 600; i++) {
+    const half = offsetPaths(cur, -spacing / 2);
+    const next = offsetPaths(half, -spacing / 2);
+    halfs.push(half);
+    full.push(next);
+    const loops = fromPaths(next, 0.5);
     if (!loops.length) break;
     levels.push(loops);
+    cur = next;
   }
   // Whatever the regular levels leave empty (collapsing arms, the middle) gets a loop of its own.
-  for (let i = 0; i <= levels.length; i++) {
-    const pieces = uncovered(offsets, spacing * i, spacing);
+  for (let i = 0; i <= levels.length && i < halfs.length; i++) {
+    const pieces = uncovered(halfs[i], full[i], spacing);
     const extra = pieces.flatMap((pc) => coreLoops(pc, spacing));
     if (!extra.length) continue;
     const k = Math.max(0, Math.min(i - 1, levels.length - 1));
@@ -345,4 +377,41 @@ function lineFill(polys: Pt[][], spacing: number, angle: number): Pt[][] {
     flip = !flip;
   }
   return out;
+}
+
+/**
+ * The fill of a solid layer inside closed outlines (outer contours with their holes, as wall
+ * centre lines), as runs of points, one spacing inside them: the floor patterns reused for the
+ * top layers of the Standard layers mode. Lines turn by 90° on every other layer like the floor;
+ * the spiral only fits one roundish outline without holes (else concentric insets).
+ */
+export function solidFillRuns(
+  outlines: Pt[][],
+  pattern: SliceSettings['floorPattern'],
+  spacing: number,
+  angleDeg: number,
+  layer: number,
+  path: PathBuilder,
+): Pt[][] {
+  if (!outlines.length) return [];
+  const offsets = new FloorOffsets(outlines);
+  const inner = offsets.at(spacing);
+  if (!inner.length) return [];
+  let p = pattern;
+  if (p === 'spiral' && (outlines.length !== 1 || !spiralFits(outlines[0], inner))) p = 'insets';
+  if (p === 'insets') {
+    const out: Pt[][] = [];
+    for (const level of insetLoops(offsets, spacing)) out.push(...orderLoops(level, path));
+    return out;
+  }
+  if (p === 'spiral') {
+    const n = path.count - 1;
+    const from: Pt = n >= 0 ? [path.xyz[3 * n], path.xyz[3 * n + 1]] : inner[0][0];
+    return [spiralFill(startAt(inner[0], from), spacing, false)];
+  }
+  const base = (angleDeg * Math.PI) / 180;
+  const turn = p === 'lines' ? (layer % 2) * (Math.PI / 2) : 0;
+  let fill = lineFill(inner, spacing, base + turn);
+  if (p === 'grid') fill = fill.concat(lineFill(inner, spacing, base + Math.PI / 2));
+  return fill;
 }

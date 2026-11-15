@@ -1,59 +1,83 @@
 import { useEffect, useMemo } from 'react';
-import { BufferGeometry, Vector3 } from 'three';
+import { BufferGeometry, Shape, ShapeGeometry, Vector2, Vector3 } from 'three';
+import { bedExtent } from '../../core/bed';
 import { useActiveProfile } from '../../hooks/useProfiles';
 import { BedRuler } from './BedRuler';
 
-function circle(radius: number, z: number): BufferGeometry {
+/** The bed edge at height z: a circle, or the rectangle of a cartesian printer. */
+function outline(round: boolean, w: number, d: number, z: number): Vector3[] {
+  if (!round)
+    return [
+      new Vector3(-w / 2, -d / 2, z),
+      new Vector3(w / 2, -d / 2, z),
+      new Vector3(w / 2, d / 2, z),
+      new Vector3(-w / 2, d / 2, z),
+    ];
   const pts: Vector3[] = [];
   for (let i = 0; i < 128; i++) {
     const a = (i / 128) * Math.PI * 2;
-    pts.push(new Vector3(Math.cos(a) * radius, Math.sin(a) * radius, z));
+    pts.push(new Vector3((Math.cos(a) * w) / 2, (Math.sin(a) * w) / 2, z));
   }
-  return new BufferGeometry().setFromPoints(pts);
+  return pts;
 }
 
-/** Cylindrical delta build volume: bed disc, grid, and outline rings. */
+/** Grid lines every `step` mm, clipped to the bed. */
+function grid(round: boolean, w: number, d: number, step: number): Vector3[] {
+  const pts: Vector3[] = [];
+  const r = w / 2;
+  for (let v = -Math.floor(w / 2 / step) * step; v <= w / 2; v += step) {
+    const h = round ? Math.sqrt(Math.max(0, r * r - v * v)) : d / 2;
+    pts.push(new Vector3(v, -h, 0), new Vector3(v, h, 0));
+  }
+  for (let v = -Math.floor(d / 2 / step) * step; v <= d / 2; v += step) {
+    const h = round ? Math.sqrt(Math.max(0, r * r - v * v)) : w / 2;
+    pts.push(new Vector3(-h, v, 0), new Vector3(h, v, 0));
+  }
+  return pts;
+}
+
+/** Build volume: bed plate, grid, outline at the bed and at the top, and corner posts. */
 export function Bed() {
-  const { buildDiameter, buildHeight } = useActiveProfile('printer');
-  const r = buildDiameter / 2;
-  const floorRing = useMemo(() => circle(r, 0), [r]);
-  const topRing = useMemo(() => circle(r, buildHeight), [r, buildHeight]);
-  const posts = useMemo(() => {
-    const pts: Vector3[] = [];
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      pts.push(new Vector3(Math.cos(a) * r, Math.sin(a) * r, 0));
-      pts.push(new Vector3(Math.cos(a) * r, Math.sin(a) * r, buildHeight));
-    }
-    return new BufferGeometry().setFromPoints(pts);
-  }, [r, buildHeight]);
-  useEffect(
-    () => () => {
-      floorRing.dispose();
-      topRing.dispose();
-      posts.dispose();
-    },
-    [floorRing, topRing, posts],
-  );
+  const printer = useActiveProfile('printer');
+  const { buildHeight } = printer;
+  const round = printer.bedShape !== 'rect';
+  const [w, d] = bedExtent(printer);
+  const step = Math.max(w, d) > 600 ? 50 : 20;
+
+  const geo = useMemo(() => {
+    const plate = new ShapeGeometry(
+      new Shape(outline(round, w, d, 0).map((p) => new Vector2(p.x, p.y))),
+      24,
+    );
+    const floorRing = new BufferGeometry().setFromPoints(outline(round, w, d, 0));
+    const topRing = new BufferGeometry().setFromPoints(outline(round, w, d, buildHeight));
+    const corners = round
+      ? [0, 1, 2, 3].map((i) => outline(true, w, d, 0)[i * 32])
+      : outline(false, w, d, 0);
+    const posts = new BufferGeometry().setFromPoints(
+      corners.flatMap((p) => [p, new Vector3(p.x, p.y, buildHeight)]),
+    );
+    const lines = new BufferGeometry().setFromPoints(grid(round, w, d, step));
+    return { plate, floorRing, topRing, posts, lines };
+  }, [round, w, d, buildHeight, step]);
+  useEffect(() => () => Object.values(geo).forEach((g) => g.dispose()), [geo]);
 
   return (
     <group>
-      <mesh position={[0, 0, -0.2]}>
-        <circleGeometry args={[r, 96]} />
+      <mesh position={[0, 0, -0.2]} geometry={geo.plate}>
         <meshBasicMaterial color="#26211d" />
       </mesh>
-      <gridHelper
-        args={[buildDiameter, Math.max(2, Math.round(buildDiameter / 20)), '#4a3d34', '#302822']}
-        rotation={[Math.PI / 2, 0, 0]}
-      />
-      <lineLoop geometry={floorRing}>
+      <lineSegments geometry={geo.lines}>
+        <lineBasicMaterial color="#302822" />
+      </lineSegments>
+      <lineLoop geometry={geo.floorRing}>
         <lineBasicMaterial color="#8a6a55" />
       </lineLoop>
-      <lineLoop geometry={topRing}>
+      <lineLoop geometry={geo.topRing}>
         <lineBasicMaterial color="#3d332c" />
       </lineLoop>
       <BedRuler />
-      <lineSegments geometry={posts}>
+      <lineSegments geometry={geo.posts}>
         <lineBasicMaterial color="#332a24" />
       </lineSegments>
     </group>

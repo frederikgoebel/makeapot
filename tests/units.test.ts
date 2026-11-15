@@ -1,8 +1,14 @@
+const ROUND_400 = {
+  bedShape: 'round' as const,
+  buildDiameter: 400,
+  buildWidth: 400,
+  buildDepth: 400,
+};
 import { describe, expect, it } from 'vitest';
 import { guessUnits } from '../src/core/io/units';
 
 describe('STL units', () => {
-  const g = (x: number, y: number, z: number) => guessUnits({ x, y, z }, 400, 800);
+  const g = (x: number, y: number, z: number) => guessUnits({ x, y, z }, ROUND_400, 800);
   it('does not ask for a normal millimetre model', () => {
     expect(g(120, 120, 180).ask).toBe(false);
   });

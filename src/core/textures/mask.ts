@@ -133,3 +133,50 @@ export function sampleImage(m: Mask, u: number, v: number): number {
   const bottom = data[y1 * W + x0] * (1 - tx) + data[y1 * W + x1] * tx;
   return (top * (1 - ty) + bottom * ty) / 255;
 }
+
+/** Box blur of one row or column (radius r, edges clamped), from `src` into `dst`. */
+function boxLine(
+  src: Float32Array,
+  dst: Float32Array,
+  start: number,
+  stride: number,
+  n: number,
+  r: number,
+): void {
+  const at = (i: number) => src[start + Math.min(n - 1, Math.max(0, i)) * stride];
+  let sum = 0;
+  for (let i = -r; i <= r; i++) sum += at(i);
+  const w = 2 * r + 1;
+  for (let i = 0; i < n; i++) {
+    dst[start + i * stride] = sum / w;
+    sum += at(i + r + 1) - at(i - r);
+  }
+}
+
+const blurCache = new WeakMap<Mask, Map<number, Mask>>();
+
+/**
+ * The picture blurred by `pct` % of its larger side (three box blurs each way, close to a
+ * Gaussian). Kept per picture and amount, so the slicer and the view share it.
+ */
+export function blurredImage(m: Mask, pct: number | undefined): Mask {
+  const r = Math.round((((pct ?? 0) / 100) * Math.max(m.width, m.height)) / 3);
+  if (!(r >= 1)) return m;
+  let per = blurCache.get(m);
+  if (!per) blurCache.set(m, (per = new Map()));
+  const hit = per.get(r);
+  if (hit) return hit;
+  const { width: W, height: H } = m;
+  let a = Float32Array.from(m.data);
+  let b = new Float32Array(W * H);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < H; y++) boxLine(a, b, y * W, 1, W, r);
+    [a, b] = [b, a];
+    for (let x = 0; x < W; x++) boxLine(a, b, x, W, H, r);
+    [a, b] = [b, a];
+  }
+  const out: Mask = { width: W, height: H, data: Uint8Array.from(a, (v) => Math.round(v)) };
+  if (per.size > 8) per.clear();
+  per.set(r, out);
+  return out;
+}

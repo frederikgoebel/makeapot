@@ -18,7 +18,8 @@ export type TextureType =
   | 'ledge'
   | 'sling'
   | 'flow'
-  | 'offset';
+  | 'offset'
+  | 'reduce';
 
 /** How a texture layer combines with the layers before it. */
 /**
@@ -67,6 +68,12 @@ export interface TextureLayer {
   lockScale?: boolean;
   repeat?: RepeatMode;
   repeatCount?: number;
+  gapU?: number;
+  repeatV?: RepeatMode;
+  repeatVCount?: number;
+  gapV?: number;
+  /** decal: blur of the picture, % of its size */
+  blur?: number;
   /** noise / stripes / image limiting where the texture applies (together with the painted mask) */
   maskPattern?: MaskPattern | null;
   /** the picture for a maskPattern of kind image (attached from the image store) */
@@ -85,6 +92,12 @@ export interface TextureLayer {
   layersDown?: number;
   /** blobs: mm the nozzle rises while it extrudes a blob (0 = stands still) */
   lift?: number;
+  /** reduce overhangs: steepest allowed lean, degrees (strength in `amplitude`, %) */
+  ohAngle?: number;
+  /** reduce overhangs: width along the wall a correction is spread over, mm */
+  ohSmooth?: number;
+  /** reduce overhangs: also limit leaning inwards */
+  ohInward?: boolean;
   /** decal: bright = engraved instead of raised */
   invert: boolean;
   /** decal image (grayscale, 0..255); lives in the image store, not persisted */
@@ -144,7 +157,14 @@ export type TopCurves = 'closed' | 'open' | 'follow';
 /** Everything the pipeline needs, flattened from printer + nozzle + clay profiles + print settings. */
 export interface SliceSettings {
   // printer
+  bedShape: 'round' | 'rect';
+  /** round bed */
   buildDiameter: number;
+  /** rectangular bed: X and Y size */
+  buildWidth: number;
+  buildDepth: number;
+  /** G-code X0 Y0 is the front-left corner (rectangular bed): coordinates are shifted by half the bed */
+  originCorner: boolean;
   buildHeight: number;
   travelSpeed: number; // mm/s
   /** 0..1: how strongly bead width follows 1/speed (0 = ideal E-driven, 1 = pressure-fed) */
@@ -185,7 +205,12 @@ export interface SliceSettings {
   infillDensity: number;
   infillPattern: InfillPattern;
   infillAngle: number;
-  solidTop: number;
+  /** Standard layers: solid top layers (count, fill pattern, line angle, spacing % of the width, printed above the model instead of in its last layers) */
+  topLayers: number;
+  topPattern: FloorPattern;
+  topLineAngle: number;
+  topSpacingPct: number;
+  topAbove: boolean;
   retractDistance: number;
   /** mm/s */
   retractSpeed: number;
@@ -206,6 +231,12 @@ export interface SliceSettings {
   textureFadeIn: number;
   /** distance between the points of the path, mm */
   segLen: number;
+  /** reduce the model's own overhangs (before the textures): on/off, angle, strength 0..100 %, spread width mm, also inwards */
+  ohReduce: boolean;
+  ohAngle: number;
+  ohStrength: number;
+  ohSmooth: number;
+  ohInward: boolean;
   textures: TextureLayer[];
 }
 

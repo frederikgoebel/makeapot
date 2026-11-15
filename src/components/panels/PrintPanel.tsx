@@ -188,16 +188,55 @@ export function PrintPanel() {
             onChange={(topAngle) => setPrint({ topAngle })}
           />
         )}
-        {print.mode === 'normal' && print.infillDensity > 0 && (
-          <Slider
-            label={F.solidTop.label}
-            value={print.solidTop}
-            min={0}
-            max={10}
-            step={1}
-            hint="The last layers below the top of the model are filled solid (100%). Only the very top of the model, not ceilings inside it."
-            onChange={(solidTop) => setPrint({ solidTop })}
-          />
+        {print.mode === 'normal' && print.topCurves !== 'open' && (
+          <>
+            <Slider
+              label={F.topLayers.label}
+              value={print.topLayers}
+              min={0}
+              max={10}
+              step={1}
+              hint="Closes every top of the model with solid layers, like the floor closes the bottom: the very top, steps and shoulders, the tops of separate parts. Wherever a layer is not covered by the next layers, it is filled with the pattern below inside the walls (holes stay open); the rest gets the infill. 0 = no solid tops."
+              onChange={(topLayers) => setPrint({ topLayers })}
+            />
+            {print.topLayers > 0 && (
+              <>
+                <SelectField
+                  label={F.topPattern.label}
+                  value={print.topPattern}
+                  options={FLOOR_PATTERNS}
+                  onChange={(topPattern) => setPrint({ topPattern })}
+                />
+                {print.topPattern !== 'spiral' && (
+                  <Slider
+                    label={F.topLineAngle.label}
+                    value={print.topLineAngle}
+                    min={0}
+                    max={90}
+                    step={5}
+                    unit="°"
+                    hint="Direction of the top lines, in degrees. Lines turn by 90° every layer."
+                    onChange={(topLineAngle) => setPrint({ topLineAngle })}
+                  />
+                )}
+                <Slider
+                  label={F.topSpacingPct.label}
+                  value={print.topSpacingPct}
+                  min={50}
+                  max={200}
+                  step={1}
+                  unit={F.topSpacingPct.unit}
+                  hint="Distance between neighbouring top lines as a share of the line width. Under 100 % the lines overlap and the top is tight; above it leaves gaps."
+                  onChange={(topSpacingPct) => setPrint({ topSpacingPct })}
+                />
+                <Toggle
+                  label={F.topAbove.label}
+                  checked={print.topAbove}
+                  onChange={(topAbove) => setPrint({ topAbove })}
+                />
+              </>
+            )}
+          </>
         )}
       </Section>
     </>

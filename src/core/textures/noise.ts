@@ -1,4 +1,4 @@
-import { sampleImage } from './mask';
+import { blurredImage, sampleImage } from './mask';
 import { DEFAULT_PLACEMENT, placedUV } from './placement';
 import type { Mask, MaskPattern, PatternKind } from '../types';
 
@@ -10,21 +10,18 @@ const smooth = (a: number, b: number, x: number) => {
 
 // ---- 3D simplex noise (after Gustavson), seeded permutation table ----
 
-const G3 = [
-  [1, 1, 0],
-  [-1, 1, 0],
-  [1, -1, 0],
-  [-1, -1, 0],
-  [1, 0, 1],
-  [-1, 0, 1],
-  [1, 0, -1],
-  [-1, 0, -1],
-  [0, 1, 1],
-  [0, -1, 1],
-  [0, 1, -1],
-  [0, -1, -1],
-];
+/** The 12 gradient directions, flat (x, y, z per entry). */
+const G3 = new Float64Array([
+  1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1, 0, 1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, -1, 0, 1, 1, 0, -1, 1,
+  0, 1, -1, 0, -1, -1,
+]);
 const permCache = new Map<number, Uint8Array>();
+/** permutation index (0..11 gradient, times 3) per table entry, for the last seed asked for */
+let lastSeed = NaN;
+let lastPerm: Uint8Array = new Uint8Array(512);
+let lastGrad: Uint8Array = new Uint8Array(512);
+/** permutation and gradient index tables per (small, whole) seed: fbm switches seed every octave */
+const tables: ([Uint8Array, Uint8Array] | undefined)[] = [];
 
 function perm(seed: number): Uint8Array {
   const key = Math.round(seed);
@@ -44,12 +41,32 @@ function perm(seed: number): Uint8Array {
   return p;
 }
 
-/** Simplex noise, about -1..1. */
+const F3 = 1 / 3;
+const G = 1 / 6;
+
+/**
+ * Simplex noise, about -1..1. Called millions of times per slice (fuzzy skin, pattern masks):
+ * written without closures, array destructuring or map lookups on the hot path.
+ */
 export function simplex3(x: number, y: number, z: number, seed = 0): number {
-  const P = perm(seed);
-  const F = 1 / 3;
-  const G = 1 / 6;
-  const s = (x + y + z) * F;
+  if (seed !== lastSeed) {
+    lastSeed = seed;
+    const key = Math.round(seed);
+    const small = key >= 0 && key < 4096;
+    let tb = small ? tables[key] : undefined;
+    if (!tb) {
+      const p = perm(seed);
+      const g = new Uint8Array(512);
+      for (let n = 0; n < 512; n++) g[n] = (p[n] % 12) * 3;
+      tb = [p, g];
+      if (small) tables[key] = tb;
+    }
+    lastPerm = tb[0];
+    lastGrad = tb[1];
+  }
+  const P = lastPerm;
+  const GI = lastGrad;
+  const s = (x + y + z) * F3;
   const i = Math.floor(x + s);
   const j = Math.floor(y + s);
   const k = Math.floor(z + s);
@@ -57,26 +74,76 @@ export function simplex3(x: number, y: number, z: number, seed = 0): number {
   const x0 = x - (i - t);
   const y0 = y - (j - t);
   const z0 = z - (k - t);
-  let i1: number, j1: number, k1: number, i2: number, j2: number, k2: number;
+  let i1 = 0;
+  let j1 = 0;
+  let k1 = 0;
+  let i2 = 0;
+  let j2 = 0;
+  let k2 = 0;
   if (x0 >= y0) {
-    if (y0 >= z0) [i1, j1, k1, i2, j2, k2] = [1, 0, 0, 1, 1, 0];
-    else if (x0 >= z0) [i1, j1, k1, i2, j2, k2] = [1, 0, 0, 1, 0, 1];
-    else [i1, j1, k1, i2, j2, k2] = [0, 0, 1, 1, 0, 1];
-  } else if (y0 < z0) [i1, j1, k1, i2, j2, k2] = [0, 0, 1, 0, 1, 1];
-  else if (x0 < z0) [i1, j1, k1, i2, j2, k2] = [0, 1, 0, 0, 1, 1];
-  else [i1, j1, k1, i2, j2, k2] = [0, 1, 0, 1, 1, 0];
-  const corner = (xs: number, ys: number, zs: number, ii: number, jj: number, kk: number) => {
-    let a = 0.6 - xs * xs - ys * ys - zs * zs;
-    if (a < 0) return 0;
-    const g = G3[P[(ii & 255) + P[(jj & 255) + P[kk & 255]]] % 12];
+    if (y0 >= z0) {
+      i1 = 1;
+      i2 = 1;
+      j2 = 1;
+    } else if (x0 >= z0) {
+      i1 = 1;
+      i2 = 1;
+      k2 = 1;
+    } else {
+      k1 = 1;
+      i2 = 1;
+      k2 = 1;
+    }
+  } else if (y0 < z0) {
+    k1 = 1;
+    j2 = 1;
+    k2 = 1;
+  } else if (x0 < z0) {
+    j1 = 1;
+    j2 = 1;
+    k2 = 1;
+  } else {
+    j1 = 1;
+    i2 = 1;
+    j2 = 1;
+  }
+  const ii = i & 255;
+  const jj = j & 255;
+  const kk = k & 255;
+  let n = 0;
+  let a = 0.6 - x0 * x0 - y0 * y0 - z0 * z0;
+  if (a > 0) {
+    const g = GI[ii + P[jj + P[kk]]];
     a *= a;
-    return a * a * (g[0] * xs + g[1] * ys + g[2] * zs);
-  };
-  const n =
-    corner(x0, y0, z0, i, j, k) +
-    corner(x0 - i1 + G, y0 - j1 + G, z0 - k1 + G, i + i1, j + j1, k + k1) +
-    corner(x0 - i2 + 2 * G, y0 - j2 + 2 * G, z0 - k2 + 2 * G, i + i2, j + j2, k + k2) +
-    corner(x0 - 1 + 3 * G, y0 - 1 + 3 * G, z0 - 1 + 3 * G, i + 1, j + 1, k + 1);
+    n += a * a * (G3[g] * x0 + G3[g + 1] * y0 + G3[g + 2] * z0);
+  }
+  const x1 = x0 - i1 + G;
+  const y1 = y0 - j1 + G;
+  const z1 = z0 - k1 + G;
+  a = 0.6 - x1 * x1 - y1 * y1 - z1 * z1;
+  if (a > 0) {
+    const g = GI[ii + i1 + P[jj + j1 + P[kk + k1]]];
+    a *= a;
+    n += a * a * (G3[g] * x1 + G3[g + 1] * y1 + G3[g + 2] * z1);
+  }
+  const x2 = x0 - i2 + 2 * G;
+  const y2 = y0 - j2 + 2 * G;
+  const z2 = z0 - k2 + 2 * G;
+  a = 0.6 - x2 * x2 - y2 * y2 - z2 * z2;
+  if (a > 0) {
+    const g = GI[ii + i2 + P[jj + j2 + P[kk + k2]]];
+    a *= a;
+    n += a * a * (G3[g] * x2 + G3[g + 1] * y2 + G3[g + 2] * z2);
+  }
+  const x3 = x0 - 1 + 3 * G;
+  const y3 = y0 - 1 + 3 * G;
+  const z3 = z0 - 1 + 3 * G;
+  a = 0.6 - x3 * x3 - y3 * y3 - z3 * z3;
+  if (a > 0) {
+    const g = GI[ii + 1 + P[jj + 1 + P[kk + 1]]];
+    a *= a;
+    n += a * a * (G3[g] * x3 + G3[g + 1] * y3 + G3[g + 2] * z3);
+  }
   return 32 * n;
 }
 
@@ -246,9 +313,11 @@ function patternField(p: MaskPattern, c: PatternCtx, image: Mask | null | undefi
       return 1; // handled in patternMask
     case 'image': {
       if (!image) return 1;
-      // placed on the wall like a decal; outside the picture the texture does not apply
-      const uv = placedUV(p.place ?? DEFAULT_PLACEMENT, c.ang, c.rad, c.z);
-      return uv ? sampleImage(image, uv[0], uv[1]) : 0;
+      // placed on the wall like a decal; outside the picture: -1 (the texture does not apply
+      // there, inverted or not)
+      const place = p.place ?? DEFAULT_PLACEMENT;
+      const uv = placedUV(place, c.ang, c.rad, c.z);
+      return uv ? sampleImage(blurredImage(image, place.blur), uv[0], uv[1]) : -1;
     }
   }
 }
@@ -266,8 +335,10 @@ export function patternMask(p: MaskPattern, c: PatternCtx, image?: Mask | null):
   }
   const v = patternField(p, c, image);
   let m: number;
-  if (p.kind === 'image') m = v;
-  else {
+  if (p.kind === 'image') {
+    if (v < 0) return 0; // outside the picture: never applies, also when inverted
+    m = v;
+  } else {
     const half = (p.softness / 100) * 0.5 + 1e-3;
     const thr = (1 - p.coverage / 100) * (1 + 2 * half) - half;
     m = smooth(thr - half, thr + half, v);

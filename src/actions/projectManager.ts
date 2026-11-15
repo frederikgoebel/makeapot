@@ -9,7 +9,10 @@ import {
 import { capitalize, uniqueName } from '../domain/names';
 import { uid } from '../domain/print';
 import { ICON_SIZE, validIcon, type ProjectIcon } from '../domain/projectIcon';
-import { resolveSliceSettings } from '../domain/profiles';
+import { meshTransform, resolveSliceSettings } from '../domain/profiles';
+import { buildMesh } from '../core/geometry/mesh';
+import type { SliceSettings, ToolpathResult } from '../core/types';
+import { getSlicerClient } from '../core/worker/SlicerClient';
 import { hexRgb, previewRings } from '../core/textures/preview';
 import { renderTextureThumb } from '../core/textures/thumb';
 import { useAskStore, type ProfileChange, type ProfileChoice } from '../store/askStore';
@@ -462,4 +465,30 @@ export async function duplicateStoredProject(id: string): Promise<void> {
   const copy = writeProject({ ...p, name });
   await lib().put({ ...meta, id: uid(), name, updatedAt: Date.now(), size: copy.length }, copy);
   await refreshLibrary();
+}
+
+/**
+ * A stored (or the open) project sliced, with the swept bead mesh of the print preview: the
+ * material for "Download preview model". Runs in the slicing worker.
+ */
+export async function slicePreviewProject(
+  id: string,
+): Promise<{ result: ToolpathResult; settings: SliceSettings; name: string }> {
+  const meta = useProjectStore.getState().library.find((m) => m.id === id);
+  const open = useProjectStore.getState().id === id;
+  const p = open ? collectProject() : readProject((await lib().get(id)) as Uint8Array);
+  if (!p.raw) throw new Error('This project has no model yet.');
+  const textures = p.textures.map((t) => ({
+    ...t,
+    mask: p.masks[t.id] ?? null,
+    image: p.images[t.id] ?? null,
+    maskImage: p.images[`${t.id}~mask`] ?? null,
+    patternImage: p.images[`${t.id}~pat`] ?? null,
+  }));
+  const { printer, nozzle, clay } = p.profiles;
+  const settings = resolveSliceSettings(printer, nozzle, clay, p.print, textures);
+  const mesh = buildMesh(p.raw, meshTransform(p.print, clay), p.shape !== null);
+  const result = await getSlicerClient().slice(mesh, settings, true);
+  if (!result.bead) throw new Error('The bead mesh could not be built.');
+  return { result, settings, name: meta?.name ?? p.name };
 }

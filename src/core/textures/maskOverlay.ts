@@ -2,7 +2,7 @@ import { curvatureAt } from '../geometry/contour';
 import { meshHeight } from '../geometry/mesh';
 import { buildRings, type RingSet } from '../toolpath/rings';
 import type { Mask, MaskPattern, SliceSettings, TextureLayer } from '../types';
-import { angleU, sampleImage, sampleMask } from './mask';
+import { angleU, blurredImage, sampleImage, sampleMask } from './mask';
 
 /** Resolution of the masks drawn on the model (finer than the painted masks: sharper edges). */
 export const OVERLAY_W = 512;
@@ -162,7 +162,7 @@ export function decalTexture(
   return rasterize(mesh, s, 2, false, (c) => {
     const uv = placedUV(place, c.ang, c.rad, c.z);
     if (!uv) return 0;
-    const g = sampleImage(image, uv[0], uv[1]);
+    const g = sampleImage(blurredImage(image, place.blur), uv[0], uv[1]);
     // a little tint across the whole picture so dark parts still show where it is
     return 0.2 + 0.8 * (invert ? 1 - g : g);
   });

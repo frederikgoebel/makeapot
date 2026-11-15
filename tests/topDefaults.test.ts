@@ -36,3 +36,13 @@ describe('top curves follow the kind of model', () => {
     expect(top()).toBe('open');
   });
 });
+
+describe('the Sculpture example', () => {
+  it('brings its shape, four textures and only floor settings', () => {
+    const d = SAMPLES.sculpture.design!;
+    expect(SAMPLES.sculpture.name).toBe('Sculpture');
+    expect(d.textures.map((t) => t.type)).toEqual(['fuzzy', 'zigzag', 'wave', 'blobs']);
+    expect(Object.keys(d.print ?? {}).every((k) => /^(floor|pause)/.test(k))).toBe(true);
+    expect(SAMPLES.sculpture.make().length).toBeGreaterThan(1000);
+  });
+});

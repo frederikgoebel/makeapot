@@ -41,6 +41,8 @@ interface SettingsState {
   /** put a texture at this position in the list (0 = applied first) */
   moveTextureTo: (id: string, index: number) => void;
   resetPrint: () => void;
+  /** Add a new profile (from the "Add …" assistant) and select it. */
+  addProfile: <K extends ProfileKind>(kind: K, profile: ProfileMap[K]) => void;
   /** Back to a fresh install: built-in profiles only, default print settings, no textures. */
   resetAll: () => void;
   /** Merge imported profiles into the lists; returns the id each imported profile ended up with. */
@@ -167,6 +169,17 @@ export const useSettingsStore = create<SettingsState>()(
           return { textures };
         }),
       resetPrint: () => set({ print: { ...DEFAULT_PRINT }, textures: [] }),
+      addProfile: (kind, profile) =>
+        set((s) => ({
+          profiles: {
+            ...s.profiles,
+            [kind]: [
+              ...(s.profiles[kind] as ProfileMap[typeof kind][]),
+              { ...profile, builtin: false },
+            ],
+          },
+          selected: { ...s.selected, [kind]: profile.id },
+        })),
       resetAll: () =>
         set({
           profiles: freshProfiles(),

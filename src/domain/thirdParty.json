@@ -1,0 +1,596 @@
+{
+  "licenses": {
+    "Apache-2.0": "https://spdx.org/licenses/Apache-2.0.html",
+    "BSD-3-Clause": "https://spdx.org/licenses/BSD-3-Clause.html",
+    "BSL-1.0": "https://spdx.org/licenses/BSL-1.0.html",
+    "ISC": "https://spdx.org/licenses/ISC.html",
+    "MIT": "https://spdx.org/licenses/MIT.html"
+  },
+  "packages": [
+    {
+      "name": "@react-three/drei",
+      "version": "10.7.9",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/drei",
+      "direct": true,
+      "hasText": true
+    },
+    {
+      "name": "@react-three/fiber",
+      "version": "9.8.2",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/react-three-fiber",
+      "author": "Paul Henschel",
+      "direct": true,
+      "hasText": false
+    },
+    {
+      "name": "@types/clipper-lib",
+      "version": "6.4.0",
+      "license": "MIT",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "direct": true,
+      "hasText": true
+    },
+    {
+      "name": "clipper-lib",
+      "version": "6.4.2",
+      "license": "BSL-1.0",
+      "url": "https://github.com/junmer/clipper-lib",
+      "direct": true,
+      "hasText": true
+    },
+    {
+      "name": "fflate",
+      "version": "0.8.3",
+      "license": "MIT",
+      "url": "https://github.com/101arrowz/fflate",
+      "author": "Arjun Barrett",
+      "direct": true,
+      "hasText": true
+    },
+    {
+      "name": "react",
+      "version": "19.3.1",
+      "license": "MIT",
+      "url": "https://github.com/react/react",
+      "direct": true,
+      "hasText": true
+    },
+    {
+      "name": "react-dom",
+      "version": "19.3.1",
+      "license": "MIT",
+      "url": "https://github.com/react/react",
+      "direct": true,
+      "hasText": true
+    },
+    {
+      "name": "rhino3dm",
+      "version": "8.17.0",
+      "license": "MIT",
+      "url": "https://github.com/mcneel/rhino3dm",
+      "author": "Robert McNeel & Associates and contributors",
+      "direct": true,
+      "hasText": false
+    },
+    {
+      "name": "three",
+      "version": "0.187.0",
+      "license": "MIT",
+      "url": "https://github.com/mrdoob/three.js",
+      "author": "mrdoob",
+      "direct": true,
+      "hasText": true
+    },
+    {
+      "name": "zustand",
+      "version": "5.1.0",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/zustand",
+      "author": "Paul Henschel",
+      "direct": true,
+      "hasText": true
+    },
+    {
+      "name": "@babel/runtime",
+      "version": "7.29.13",
+      "license": "MIT",
+      "url": "https://github.com/babel/babel",
+      "author": "The Babel Team",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@dimforge/rapier3d-compat",
+      "version": "0.12.0",
+      "license": "Apache-2.0",
+      "url": "https://github.com/dimforge/rapier.js",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@mediapipe/tasks-vision",
+      "version": "0.10.17",
+      "license": "Apache-2.0",
+      "url": "https://github.com/google-ai-edge/mediapipe",
+      "author": "mediapipe@google.com",
+      "direct": false,
+      "hasText": false
+    },
+    {
+      "name": "@monogrid/gainmap-js",
+      "version": "3.7.3",
+      "license": "MIT",
+      "url": "https://github.com/MONOGRID/gainmap-js",
+      "author": "MONOGRID",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@tweenjs/tween.js",
+      "version": "23.1.3",
+      "license": "MIT",
+      "url": "https://github.com/tweenjs/tween.js",
+      "author": "tween.js contributors",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@types/draco3d",
+      "version": "1.4.10",
+      "license": "MIT",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@types/offscreencanvas",
+      "version": "2019.7.3",
+      "license": "MIT",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@types/react-reconciler",
+      "version": "0.28.9",
+      "license": "MIT",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@types/stats.js",
+      "version": "0.17.4",
+      "license": "MIT",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@types/three",
+      "version": "0.187.0",
+      "license": "MIT",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@types/webxr",
+      "version": "0.5.24",
+      "license": "MIT",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@use-gesture/core",
+      "version": "10.3.1",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/use-gesture",
+      "author": "Paul Henschel",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "@use-gesture/react",
+      "version": "10.3.1",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/use-gesture",
+      "author": "Paul Henschel",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "base64-js",
+      "version": "1.5.1",
+      "license": "MIT",
+      "url": "https://github.com/beatgammit/base64-js",
+      "author": "T. Jameson Little",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "bidi-js",
+      "version": "1.1.0",
+      "license": "MIT",
+      "url": "https://github.com/lojjic/bidi-js",
+      "author": "Jason Johnston",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "buffer",
+      "version": "6.0.3",
+      "license": "MIT",
+      "url": "https://github.com/feross/buffer",
+      "author": "Feross Aboukhadijeh",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "camera-controls",
+      "version": "3.1.2",
+      "license": "MIT",
+      "url": "https://github.com/yomotsu/camera-controls",
+      "author": "Yomotsu",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "cross-env",
+      "version": "7.0.3",
+      "license": "MIT",
+      "url": "https://github.com/kentcdodds/cross-env",
+      "author": "Kent C. Dodds",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "cross-spawn",
+      "version": "7.0.6",
+      "license": "MIT",
+      "url": "https://github.com/moxystudio/node-cross-spawn",
+      "author": "André Cruz",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "detect-gpu",
+      "version": "5.0.70",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/detect-gpu",
+      "author": "Tim van Scherpenzeel",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "draco3d",
+      "version": "1.5.9",
+      "license": "Apache-2.0",
+      "url": "https://github.com/google/draco",
+      "author": "Google Draco Team",
+      "direct": false,
+      "hasText": false
+    },
+    {
+      "name": "fflate",
+      "version": "0.6.11",
+      "license": "MIT",
+      "url": "https://github.com/101arrowz/fflate",
+      "author": "Arjun Barrett",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "glsl-noise",
+      "version": "0.0.0",
+      "license": "MIT",
+      "url": "https://github.com/hughsk/glsl-noise",
+      "author": "Ian McEwan, Ashima Arts, Stefan Gustavson",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "hls.js",
+      "version": "1.7.4",
+      "license": "Apache-2.0",
+      "url": "https://github.com/video-dev/hls.js",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "ieee754",
+      "version": "1.2.1",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/feross/ieee754",
+      "author": "Feross Aboukhadijeh",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "immediate",
+      "version": "3.0.6",
+      "license": "MIT",
+      "url": "https://github.com/calvinmetcalf/immediate",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "is-promise",
+      "version": "2.2.2",
+      "license": "MIT",
+      "url": "https://github.com/then/is-promise",
+      "author": "ForbesLindesay",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "isexe",
+      "version": "2.0.0",
+      "license": "ISC",
+      "url": "https://github.com/isaacs/isexe",
+      "author": "Isaac Z. Schlueter",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "its-fine",
+      "version": "2.1.1",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/its-fine",
+      "author": "Cody Bennett",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "lie",
+      "version": "3.3.0",
+      "license": "MIT",
+      "url": "https://github.com/calvinmetcalf/lie",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "maath",
+      "version": "0.10.8",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/maath",
+      "direct": false,
+      "hasText": false
+    },
+    {
+      "name": "meshline",
+      "version": "3.3.1",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/meshline#readme",
+      "author": "Jaume Sanchez",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "meshoptimizer",
+      "version": "1.1.1",
+      "license": "MIT",
+      "url": "https://github.com/zeux/meshoptimizer",
+      "author": "Arseny Kapoulkine",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "path-key",
+      "version": "3.1.1",
+      "license": "MIT",
+      "url": "https://github.com/sindresorhus/path-key",
+      "author": "Sindre Sorhus",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "potpack",
+      "version": "1.0.2",
+      "license": "ISC",
+      "url": "https://github.com/mapbox/potpack",
+      "author": "Vladimir Agafonkin",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "promise-worker-transferable",
+      "version": "1.0.4",
+      "license": "Apache-2.0",
+      "url": "https://github.com/terikon/promise-worker-transferable",
+      "author": "Roman Viskin",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "react-use-measure",
+      "version": "2.1.7",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/react-use-measure",
+      "author": "Paul Henschel",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "license": "MIT",
+      "url": "https://github.com/floatdrop/require-from-string",
+      "author": "Vsevolod Strukchinsky",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "scheduler",
+      "version": "0.28.0",
+      "license": "MIT",
+      "url": "https://github.com/react/react",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "shebang-command",
+      "version": "2.0.0",
+      "license": "MIT",
+      "url": "https://github.com/kevva/shebang-command",
+      "author": "Kevin Mårtensson",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "shebang-regex",
+      "version": "3.0.0",
+      "license": "MIT",
+      "url": "https://github.com/sindresorhus/shebang-regex",
+      "author": "Sindre Sorhus",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "stats-gl",
+      "version": "2.4.2",
+      "license": "MIT",
+      "url": "https://github.com/RenaudRohlinger/stats-gl",
+      "author": "Renaud ROHLINGER",
+      "direct": false,
+      "hasText": false
+    },
+    {
+      "name": "stats.js",
+      "version": "0.17.0",
+      "license": "MIT",
+      "url": "https://github.com/mrdoob/stats.js",
+      "author": "mrdoob",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "suspend-react",
+      "version": "0.1.3",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/suspend-react",
+      "author": "Paul Henschel",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "three",
+      "version": "0.170.0",
+      "license": "MIT",
+      "url": "https://github.com/mrdoob/three.js",
+      "author": "mrdoob",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "three-mesh-bvh",
+      "version": "0.8.3",
+      "license": "MIT",
+      "url": "https://github.com/gkjohnson/three-mesh-bvh",
+      "author": "Garrett Johnson",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "three-stdlib",
+      "version": "2.36.1",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/three-stdlib",
+      "author": "Paul Henschel",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "troika-three-text",
+      "version": "0.52.5",
+      "license": "MIT",
+      "url": "https://github.com/protectwise/troika",
+      "author": "Jason Johnston",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "troika-three-utils",
+      "version": "0.52.5",
+      "license": "MIT",
+      "url": "https://github.com/protectwise/troika",
+      "author": "Jason Johnston",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "troika-worker-utils",
+      "version": "0.52.0",
+      "license": "MIT",
+      "url": "https://github.com/protectwise/troika",
+      "author": "Jason Johnston",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "tunnel-rat",
+      "version": "0.1.2",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/tunnel-rat",
+      "author": "Paul Henschel",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "use-sync-external-store",
+      "version": "1.7.0",
+      "license": "MIT",
+      "url": "https://github.com/react/react",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "utility-types",
+      "version": "3.11.0",
+      "license": "MIT",
+      "url": "https://github.com/piotrwitek/utility-types",
+      "author": "Piotr Witek",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "webgl-constants",
+      "version": "1.1.1",
+      "license": "MIT",
+      "url": "https://www.npmjs.com/package/webgl-constants",
+      "author": "Tim van Scherpenzeel",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "webgl-sdf-generator",
+      "version": "1.1.1",
+      "license": "MIT",
+      "url": "https://github.com/lojjic/webgl-sdf-generator",
+      "author": "Jason Johnston",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "which",
+      "version": "2.0.2",
+      "license": "ISC",
+      "url": "https://github.com/isaacs/node-which",
+      "author": "Isaac Z. Schlueter",
+      "direct": false,
+      "hasText": true
+    },
+    {
+      "name": "zustand",
+      "version": "4.5.7",
+      "license": "MIT",
+      "url": "https://github.com/pmndrs/zustand",
+      "author": "Paul Henschel",
+      "direct": false,
+      "hasText": true
+    }
+  ]
+}

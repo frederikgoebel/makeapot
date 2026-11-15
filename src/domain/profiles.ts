@@ -19,8 +19,20 @@ interface ProfileBase {
   builtin: boolean;
 }
 
+export type BedShape = 'round' | 'rect';
+/** where X0 Y0 is: the middle of the bed (deltas) or its front-left corner (most cartesian printers) */
+export type BedOrigin = 'center' | 'corner';
+
 export interface PrinterProfile extends ProfileBase {
+  /** round bed (delta printers) or rectangular bed (cartesian / gantry printers) */
+  bedShape: BedShape;
+  /** round bed */
   buildDiameter: number;
+  /** rectangular bed: X size */
+  buildWidth: number;
+  /** rectangular bed: Y size */
+  buildDepth: number;
+  origin: BedOrigin;
   buildHeight: number;
   travelSpeed: number;
   /** 0..100 % */
@@ -73,11 +85,33 @@ const START_GCODE = 'G21 ; mm\nG90 ; absolute XYZ\nM82 ; absolute extrusion\nG28
 const END_GCODE = 'G91\nG1 Z10 F1500\nG90\nM84';
 const WASP_END_GCODE = 'G28 X0 Y0 ; MOVE TO ORIGIN (HOME)';
 
+/**
+ * Typical G-code for a printer of each bed shape, used when a new printer differs from the one in
+ * use. Delta: homing puts the nozzle at the top, centre is X0 Y0, end by homing again.
+ * Cartesian (Marlin / Klipper style): home all axes, end by lifting the nozzle and moving the bed
+ * forward so the print can be taken off; {bedDepth} is filled in at export.
+ */
+export const TYPICAL_GCODE: Record<BedShape, { start: string; end: string }> = {
+  round: {
+    start: START_GCODE,
+    end: 'G91 ; relative\nG1 Z10 F1500 ; lift off the print\nG90 ; absolute\nG28 ; home (nozzle to the top)\nM84 ; motors off',
+  },
+  rect: {
+    start:
+      'G21 ; mm\nG90 ; absolute XYZ\nM82 ; absolute extrusion\nG28 ; home all axes\nG92 E0 ; reset extruder',
+    end: 'G91 ; relative\nG1 Z10 F1500 ; lift off the print\nG90 ; absolute\nG1 X0 Y{bedDepth} F3000 ; present the print\nM84 ; motors off',
+  },
+};
+
 const printer = (p: Omit<PrinterProfile, 'builtin'>): PrinterProfile => ({ ...p, builtin: true });
 const nozzle = (p: Omit<NozzleProfile, 'builtin'>): NozzleProfile => ({ ...p, builtin: true });
 const clay = (p: Omit<ClayProfile, 'builtin'>): ClayProfile => ({ ...p, builtin: true });
 
 const PRINTER_BASE = {
+  bedShape: 'round' as BedShape,
+  origin: 'center' as BedOrigin,
+  buildWidth: 400,
+  buildDepth: 400,
   travelSpeed: 100,
   flowFollowsSpeedPct: 25,
   eDia: 4.5,
@@ -99,32 +133,6 @@ export const BUILTIN_PROFILES: ProfileLists = {
       buildDiameter: 400,
       buildHeight: 800,
       tankCm3: 3000,
-    }),
-    printer({
-      ...PRINTER_BASE,
-      id: 'printer-wasp-2040',
-      endGcode: WASP_END_GCODE,
-      name: 'WASP Delta 2040 Clay',
-      buildDiameter: 200,
-      buildHeight: 400,
-      tankCm3: 3000,
-    }),
-    printer({
-      ...PRINTER_BASE,
-      id: 'printer-wasp-40100',
-      endGcode: WASP_END_GCODE,
-      name: 'WASP Delta 40100 Clay',
-      buildDiameter: 400,
-      buildHeight: 1000,
-      tankCm3: 10000,
-    }),
-    printer({
-      ...PRINTER_BASE,
-      id: 'printer-generic',
-      name: 'Generic clay delta',
-      buildDiameter: 200,
-      buildHeight: 300,
-      tankCm3: 2000,
     }),
   ],
   // rates chosen so that, at 35 mm/s, the calculated bead is about 1.15-1.9x the layer height
@@ -167,7 +175,11 @@ export function resolveSliceSettings(
   textures: TextureLayer[],
 ): SliceSettings {
   return {
+    bedShape: printer.bedShape,
     buildDiameter: printer.buildDiameter,
+    buildWidth: printer.buildWidth,
+    buildDepth: printer.buildDepth,
+    originCorner: printer.bedShape === 'rect' && printer.origin === 'corner',
     buildHeight: printer.buildHeight,
     travelSpeed: printer.travelSpeed,
     flowFollowsSpeed: printer.flowFollowsSpeedPct / 100,
@@ -194,7 +206,11 @@ export function resolveSliceSettings(
     infillDensity: print.infillDensity,
     infillPattern: print.infillPattern,
     infillAngle: print.infillAngle,
-    solidTop: print.solidTop,
+    topLayers: print.topLayers,
+    topPattern: print.topPattern,
+    topLineAngle: print.topLineAngle,
+    topSpacingPct: print.topSpacingPct,
+    topAbove: print.topAbove,
     retractDistance: clay.retractDistance,
     retractSpeed: clay.retractSpeed,
     zHop: printer.zHop,
@@ -209,6 +225,11 @@ export function resolveSliceSettings(
     // the fade-in above the floor is no longer offered: textures start right at the floor
     textureFadeIn: 0,
     segLen: print.segLen,
+    ohReduce: print.ohReduce,
+    ohAngle: print.ohAngle,
+    ohStrength: print.ohStrength,
+    ohSmooth: print.ohSmooth,
+    ohInward: print.ohInward,
     textures,
   };
 }
@@ -240,6 +261,10 @@ export function coerceProfile<K extends ProfileKind>(kind: K, raw: unknown): Pro
   }
   out.builtin = false;
   if (kind === 'clay' && !isHexColor(out.color)) out.color = (base as ClayProfile).color;
+  if (kind === 'printer') {
+    if (out.bedShape !== 'rect') out.bedShape = 'round';
+    if (out.origin !== 'corner') out.origin = 'center';
+  }
   if (typeof out.id !== 'string' || !out.id || src.id === undefined) out.id = uid();
   if (!(out.name as string).trim()) out.name = 'Imported profile';
   return out as unknown as ProfileMap[K];

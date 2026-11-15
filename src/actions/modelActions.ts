@@ -27,7 +27,7 @@ export async function loadStlFile(file: File): Promise<void> {
     const name = file.name.replace(/\.stl$/i, '');
     const printer = activeProfile(useSettingsStore.getState(), 'printer');
     const b = boundsOf(raw);
-    const guess = guessUnits(b, printer.buildDiameter, printer.buildHeight);
+    const guess = guessUnits(b, printer, printer.buildHeight);
     // not plausible in millimetres: ask which units the file uses, suggesting the likeliest
     if (guess.ask) useUnitsStore.getState().ask({ raw, name, guess, dims: [b.x, b.y, b.z] });
     else {

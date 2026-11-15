@@ -4,8 +4,12 @@ import { angleU } from './mask';
 import { curvatureAt } from '../geometry/contour';
 import {
   dwellSeconds,
+  hasReducer,
   needsCurvature,
   radialOffset,
+  newReduceState,
+  ringOffsets,
+  type ReduceState,
   resetTextureCache,
   twistAngle,
   type TexCtx,
@@ -94,7 +98,29 @@ export function renderTextureThumb(
   const curved = needsCurvature(only);
   const blobs = only.filter((l) => l.type === 'blobs').map((l) => blobBumps(set, l, o, H));
 
-  // displaced wall points
+  const ctxAt = (j: number, k: number): TexCtx => {
+    const A = rings[j];
+    const z = (j + 0.5) * o.rowH;
+    const bx = A.xy[2 * k];
+    const by = A.xy[2 * k + 1];
+    return {
+      z,
+      H,
+      t: k / N,
+      arc: (j * N + k) * (A.perimeter / N),
+      zStart: 0,
+      fadeIn: o.fadeIn,
+      lh: o.lh,
+      u: angleU(bx, by),
+      v: z / set.zmax,
+      ang: Math.atan2(by - A.cy, bx - A.cx),
+      rad: Math.hypot(bx - A.cx, by - A.cy),
+      curv: curved ? curvatureAt(A.nxy, k, N, A.perimeter) : 0,
+    };
+  };
+  // displaced wall points ("Reduce overhangs" needs whole rings: then ring by ring)
+  const staged = hasReducer(only);
+  const state: ReduceState = newReduceState();
   const P = new Float64Array(L * N * 3);
   for (let j = 0; j < L; j++) {
     resetTextureCache();
@@ -103,24 +129,27 @@ export function renderTextureThumb(
     const tw = twistAngle(only, z, H);
     const cs = Math.cos(tw);
     const sn = Math.sin(tw);
+    let offs: Float64Array | null = null;
+    if (staged) {
+      const ctxs: TexCtx[] = [];
+      const nx = new Float64Array(N);
+      const ny = new Float64Array(N);
+      const bxs = new Float64Array(N);
+      const bys = new Float64Array(N);
+      for (let k = 0; k < N; k++) {
+        bxs[k] = A.xy[2 * k];
+        bys[k] = A.xy[2 * k + 1];
+        nx[k] = A.nxy[2 * k];
+        ny[k] = A.nxy[2 * k + 1];
+        ctxs.push(ctxAt(j, k));
+      }
+      offs = ringOffsets(only, ctxs, bxs, bys, nx, ny, state, A.perimeter / N, o.rowH);
+    }
     for (let k = 0; k < N; k++) {
       const bx = A.xy[2 * k];
       const by = A.xy[2 * k + 1];
-      const ctx: TexCtx = {
-        z,
-        H,
-        t: k / N,
-        arc: (j * N + k) * (A.perimeter / N),
-        zStart: 0,
-        fadeIn: o.fadeIn,
-        lh: o.lh,
-        u: angleU(bx, by),
-        v: z / set.zmax,
-        ang: Math.atan2(by - A.cy, bx - A.cx),
-        rad: Math.hypot(bx - A.cx, by - A.cy),
-        curv: curved ? curvatureAt(A.nxy, k, N, A.perimeter) : 0,
-      };
-      let off = radialOffset(only, ctx);
+      const ctx = ctxAt(j, k);
+      let off = offs ? offs[k] : radialOffset(only, ctx);
       for (const b of blobs) off += b[j * N + k];
       let x = bx + A.nxy[2 * k] * off;
       let y = by + A.nxy[2 * k + 1] * off;

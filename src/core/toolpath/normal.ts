@@ -17,7 +17,19 @@ import {
   twistAngle,
   type TexCtx,
 } from '../textures/textures';
-import { FEATURE_INFILL, FEATURE_WALL, type SliceSettings } from '../types';
+import { FEATURE_INFILL, FEATURE_TOP, FEATURE_WALL, type SliceSettings } from '../types';
+import { solidFillRuns } from './floor';
+import {
+  intersect,
+  offsetRegion,
+  regionArea,
+  regionFrom,
+  regionFromPts,
+  regionPts,
+  subtract,
+  withoutSlivers,
+  type Region,
+} from './regions';
 import { infillSegments, linkInside, type Pt } from './infill';
 import { nominalWidth } from './bead';
 import { overhangAngle, SegmentGrid, type Poly } from './overhang';
@@ -68,6 +80,8 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
   let rec: { outer: Poly[]; inner: Poly[] } = { outer: [], inner: [] };
   let recC: Curve | null = null;
   let recK = -1;
+  /** the texture offsets the outer walls of this layer were printed with, per curve and point */
+  let usedOff = new Map<Curve, Float64Array>();
 
   /** remember the printed wall line for the next layer (a new line after a jump or a different curve) */
   const record = (c: Curve, kk: number, x: number, y: number, jump: boolean) => {
@@ -139,6 +153,11 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       curv: curved ? curvatureAt(c.nxy, kk, c.n, c.perimeter) : 0,
     };
     const off = textures.length && !c.inner ? radialOffset(textures, ctx) : 0;
+    if (off !== 0) {
+      let a = usedOff.get(c);
+      if (!a) usedOff.set(c, (a = new Float64Array(c.n)));
+      a[kk] = off;
+    }
     let x = bx + nx * off;
     let y = by + ny * off;
     const tw = textures.length ? twistAngle(textures, zr, H) : 0;
@@ -174,7 +193,8 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
   const w = nominalWidth(s);
   // without walls the infill is all there is, so it needs to be switched on
   const walls = Math.max(s.infillDensity > 0 && !open ? 0 : 1, Math.round(s.wallCount));
-  const solidFrom = L - Math.max(0, Math.round(s.solidTop));
+  // solid top layers (closed curves only): the model's last layers, or extra layers above it
+  const T = open ? 0 : Math.max(0, Math.round(s.topLayers));
   // infill needs closed regions, so it is not combined with open top curves
   const infillOn = s.infillDensity > 0 && !open;
 
@@ -255,10 +275,47 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     }
   };
 
-  /** infill lines inside the innermost wall loops; gaps larger than one line spacing are travels */
-  const printInfill = (base: Curve[], j: number, z: number) => {
+  /**
+   * A curve as its outer wall was printed (moved by the textures, before the twist): the extra
+   * wall loops, the infill and the solid top areas are made from it, so they follow a textured
+   * wall instead of the plain outline.
+   */
+  const texturedOf = (c: Curve): Curve => {
+    const off = usedOff.get(c);
+    if (!off) return c;
+    const xy = new Float64Array(c.xy.length);
+    for (let k = 0; k < c.n; k++) {
+      xy[2 * k] = c.xy[2 * k] + c.nxy[2 * k] * off[k];
+      xy[2 * k + 1] = c.xy[2 * k + 1] + c.nxy[2 * k + 1] * off[k];
+    }
+    let per = 0;
+    for (let k = 0; k < c.n; k++) {
+      const q = (k + 1) % c.n;
+      per += Math.hypot(xy[2 * q] - xy[2 * k], xy[2 * q + 1] - xy[2 * k + 1]);
+    }
+    return { ...c, xy, nxy: normals(xy), perimeter: per, area: signedArea(xy) };
+  };
+
+  /** the twist of this height applied to a fill point (the walls turn about their curve's centre) */
+  let twistNow = { a: 0, cx: 0, cy: 0 };
+  const twisted = (x: number, y: number): [number, number] => {
+    const { a, cx, cy } = twistNow;
+    if (a === 0) return [x, y];
+    const dx = x - cx;
+    const dy = y - cy;
+    return [cx + dx * Math.cos(a) - dy * Math.sin(a), cy + dx * Math.sin(a) + dy * Math.cos(a)];
+  };
+  /** the push of a fill point: twisted like the walls */
+  const pushFill = (x: number, y: number, z: number, feature: number, travel: boolean) => {
+    const [tx, ty] = twisted(x, y);
+    if (travel) pushTravel(path, s, tx, ty, z);
+    else path.push(tx, ty, z, feature, s.printSpeed);
+  };
+
+  /** infill lines inside the innermost wall loops, except `skip` (solid top areas); gaps larger than one line spacing are travels */
+  const printInfill = (base: Curve[], j: number, z: number, skip: Region | null) => {
     const d = walls === 0 ? 0.5 * w : (walls - 0.1) * w;
-    const polys: Pt[][] = [];
+    let polys: Pt[][] = [];
     for (const c of base) {
       const inset = d === 0 ? c : insetCurve(c, d);
       if (!inset) continue;
@@ -266,8 +323,9 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       for (let k = 0; k < c.n; k++) pts.push([inset.xy[2 * k], inset.xy[2 * k + 1]]);
       polys.push(pts);
     }
+    if (skip?.length) polys = regionPts(subtract(regionFromPts(polys), skip));
     if (!polys.length) return;
-    const density = j >= solidFrom ? 100 : s.infillDensity;
+    const density = s.infillDensity;
     const { segs, spacing } = infillSegments(
       polys,
       s.infillPattern,
@@ -277,33 +335,98 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       j,
       z,
     );
+    // gaps are judged before the twist (the fill is computed untwisted)
+    let last: Pt | null = null;
     for (const [p, q] of segs) {
-      const n = path.count - 1;
-      const gap =
-        n >= 0 ? Math.hypot(p[0] - path.xyz[3 * n], p[1] - path.xyz[3 * n + 1]) : Infinity;
-      const last: Pt = [path.xyz[3 * n], path.xyz[3 * n + 1]];
-      if (n >= 0 && gap < 1e-6 && path.feature[n] === FEATURE_INFILL) {
+      const gap = last ? Math.hypot(p[0] - last[0], p[1] - last[1]) : Infinity;
+      if (last && gap < 1e-6) {
         // continues the previous line
-      } else if (n < 0 || gap > 1.5 * spacing || !linkInside(last, p, polys))
-        pushTravel(path, s, p[0], p[1], z);
-      else path.push(p[0], p[1], z, FEATURE_INFILL, s.printSpeed);
-      path.push(q[0], q[1], z, FEATURE_INFILL, s.printSpeed);
+      } else if (!last || gap > 1.5 * spacing || !linkInside(last, p, polys))
+        pushFill(p[0], p[1], z, FEATURE_INFILL, true);
+      else pushFill(p[0], p[1], z, FEATURE_INFILL, false);
+      pushFill(q[0], q[1], z, FEATURE_INFILL, false);
+      last = q;
     }
   };
 
-  for (let j = F; j < L; j++) {
-    const z = (j + 1) * h + zOff;
-    const base = curvesOf(j);
+  /**
+   * Solid top layers wherever the model has a top, at any height (as in a regular slicer): the
+   * part of a layer that is not covered by all of the `T` layers above it is a top area. It is
+   * filled with the floor patterns (lines, grid, insets, spiral) inside the innermost wall loop,
+   * holes kept open; the rest of the layer gets the normal infill. Above the last layer the
+   * model counts as open, or (top layers added above the model) as continuing.
+   */
+  const topSpacing = (w * s.topSpacingPct) / 100;
+  const regions: Region[] = [];
+  const regionAt = (j: number): Region =>
+    (regions[j] ??= regionFrom(
+      loops[j].filter((l) => Math.abs(signedArea(l.xy)) > 1).map((l) => l.xy),
+    ));
+  /** the top areas of layer j (null: none) */
+  const topZone = (j: number): Region | null => {
+    if (T === 0) return null;
+    let covered: Region | null = null;
+    for (let k = 1; k <= T; k++) {
+      const jj = j + k;
+      const r = jj < L ? regionAt(jj) : s.topAbove ? regionAt(L - 1) : [];
+      covered = covered === null ? r : intersect(covered, r);
+      if (!covered.length) break;
+    }
+    const diff = subtract(regionAt(j), covered ?? []);
+    // most layers: only thin slivers along a sloped wall, less than one bead square in all
+    if (regionArea(diff) < w * w) return null;
+    const zone = withoutSlivers(diff, w);
+    return regionArea(zone) > w * w ? zone : null;
+  };
+  const printTop = (tb: Curve[], j: number, z: number, zone: Region | 'all') => {
+    // the layer as its walls were printed (textured outlines)
+    const own = regionFrom(
+      tb.map((c) => c.xy),
+      0,
+    );
+    // fill up to the innermost wall loop (its centre line), within the top areas
+    const inner = walls > 1 ? offsetRegion(own, -(walls - 1) * w) : own;
+    const outline = zone === 'all' ? inner : intersect(inner, offsetRegion(zone, topSpacing));
+    const pts = regionPts(outline);
+    let last: Pt | null = null;
+    for (const run of solidFillRuns(pts, s.topPattern, topSpacing, s.topLineAngle, j, path)) {
+      run.forEach(([x, y], i) => {
+        const gap = last ? Math.hypot(x - last[0], y - last[1]) : Infinity;
+        pushFill(x, y, z, FEATURE_TOP, i === 0 && gap > 2.5 * topSpacing);
+        last = [x, y];
+      });
+    }
+  };
+
+  /** walls (and infill / solid top areas) of one layer of curves */
+  const printLayer = (base: Curve[], j: number, z: number, allTop: boolean) => {
     rec = { outer: [], inner: [] };
     recC = null;
+    usedOff = new Map();
     if (walls > 0) printCurves(base, z);
+    // the extra walls, infill and top follow the outer wall as printed (textures moved it)
+    const tb = base.map(texturedOf);
+    const zr = z - zOff;
+    const tw = textures.length ? twistAngle(textures, zr, H) : 0;
+    const main = base.reduce((a, c) => (Math.abs(c.area) > Math.abs(a.area) ? c : a), base[0]);
+    twistNow = { a: tw, cx: main?.cx ?? 0, cy: main?.cy ?? 0 };
     if (!open)
       for (let i = 1; i < walls; i++) {
-        const wave = base.map((c) => insetCurve(c, i * w)).filter((c): c is Curve => c !== null);
+        const wave = tb.map((c) => insetCurve(c, i * w)).filter((c): c is Curve => c !== null);
         if (!wave.length) break;
         printCurves(wave, z);
       }
-    if (infillOn) printInfill(base, j, z);
+    const zone = allTop ? null : topZone(j);
+    if (allTop) printTop(tb, j, z, 'all');
+    else {
+      if (infillOn) printInfill(tb, j, z, zone);
+      if (zone) printTop(tb, j, z, zone);
+    }
     below = { outer: new SegmentGrid(rec.outer), inner: new SegmentGrid(rec.inner) };
-  }
+  };
+
+  for (let j = F; j < L; j++) printLayer(curvesOf(j), j, (j + 1) * h + zOff, false);
+  // top layers above the model: the outline of its last layer, raised
+  if (s.topAbove)
+    for (let t = 0; t < T; t++) printLayer(curvesOf(L - 1), L + t, (L + t + 1) * h + zOff, true);
 }

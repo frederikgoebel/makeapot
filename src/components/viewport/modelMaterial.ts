@@ -38,6 +38,12 @@ export interface ModelUniforms {
   uPicRot: { value: number };
   uPicRepeat: { value: number };
   uPicCount: { value: number };
+  /** up and down: 0 once, 1 count, 2 fill; copies; period (height + gap) mm */
+  /** mm between copies with Fill around */
+  uPicGapU: { value: number };
+  uPicRepV: { value: number };
+  uPicCountV: { value: number };
+  uPicPeriodV: { value: number };
   uPicInvert: { value: number };
   uCentre: { value: Texture };
 }
@@ -99,6 +105,10 @@ export function createModelMaterial(matcap: Texture, initialMask: Texture) {
     uPicRot: { value: 0 },
     uPicRepeat: { value: 0 },
     uPicCount: { value: 1 },
+    uPicGapU: { value: 0 },
+    uPicRepV: { value: 0 },
+    uPicCountV: { value: 1 },
+    uPicPeriodV: { value: 60 },
     uPicInvert: { value: 0 },
     uCentre: { value: createCentreTexture(new Float32Array([0, 0, 0, 1])) },
   };
@@ -127,6 +137,10 @@ uniform vec4 uPicPlace;
 uniform float uPicRot;
 uniform float uPicRepeat;
 uniform float uPicCount;
+uniform float uPicGapU;
+uniform float uPicRepV;
+uniform float uPicCountV;
+uniform float uPicPeriodV;
 uniform float uPicInvert;
 uniform sampler2D uCentre;
 // the picture at this point, -1 outside it (same maths as placedUV in the slicer)
@@ -137,12 +151,17 @@ float picValue(vec3 p) {
   float rad = length(d);
   float copies = uPicRepeat < 0.5 ? 1.0
     : uPicRepeat < 1.5 ? max(1.0, floor(uPicCount + 0.5))
-    : max(1.0, floor(6.28318530718 * rad / max(1.0, uPicPlace.z)));
+    : max(1.0, floor(6.28318530718 * rad / max(1.0, uPicPlace.z + uPicGapU)));
   float period = 6.28318530718 / copies;
   float da = ang - uPicPlace.x;
   da -= period * floor(da / period + 0.5);
   float s = da * rad;
   float dz = p.z - uPicPlace.y;
+  if (uPicRepV > 0.5) {
+    float k = floor(dz / uPicPeriodV + 0.5);
+    if (uPicRepV < 1.5) k = clamp(k, 0.0, max(1.0, floor(uPicCountV + 0.5)) - 1.0);
+    dz -= k * uPicPeriodV;
+  }
   float r = -uPicRot;
   float u = (s * cos(r) - dz * sin(r)) / uPicPlace.z + 0.5;
   float v = (s * sin(r) + dz * cos(r)) / uPicPlace.w + 0.5;

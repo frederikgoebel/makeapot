@@ -1,3 +1,4 @@
+import { footprintFit, footprintFits, type BedSize } from '../bed';
 /** STL files carry no units. This guesses them from the size of the model. */
 export interface UnitOption {
   id: 'mm' | 'cm' | 'in' | 'm' | 'fit';
@@ -43,11 +44,10 @@ export function boundsOf(pos: Float32Array): Bounds {
  * The guess is the unit that gives a size near a typical pot (~120 mm) inside the build volume;
  * a model that is too big in every unit is offered a "scale to fit".
  */
-export function guessUnits(b: Bounds, buildDiameter: number, buildHeight: number): UnitGuess {
-  const xy = Math.max(b.x, b.y);
-  const fits = (f: number) => xy * f <= buildDiameter && b.z * f <= buildHeight;
+export function guessUnits(b: Bounds, bed: BedSize, buildHeight: number): UnitGuess {
+  const fits = (f: number) => footprintFits(bed, b.x * f, b.y * f) && b.z * f <= buildHeight;
   const maxDim = Math.max(b.x, b.y, b.z);
-  const fitFactor = Math.min(buildDiameter / xy, buildHeight / b.z) * 0.9;
+  const fitFactor = Math.min(footprintFit(bed, b.x, b.y), buildHeight / b.z) * 0.9;
   const fit: UnitOption = { id: 'fit', label: 'Scale to fit the printer', factor: fitFactor };
   const all = [...FIXED, fit];
   const options = all.map((option) => ({ option, size: maxDim * option.factor }));

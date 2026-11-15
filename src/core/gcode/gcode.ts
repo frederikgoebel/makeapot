@@ -37,6 +37,8 @@ export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'):
     lineWidth: fmt(nominalWidth(s)),
     layerHeight: s.layerHeight,
     bedDiameter: s.buildDiameter,
+    bedWidth: s.bedShape === 'rect' ? s.buildWidth : s.buildDiameter,
+    bedDepth: s.bedShape === 'rect' ? s.buildDepth : s.buildDiameter,
     height: fmt(st.heightMm),
   };
 
@@ -48,15 +50,23 @@ export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'):
     `; path ${(st.lengthMm / 1000).toFixed(2)} m, est. time ${Math.round(st.timeS / 60)} min`,
     `; clay ${st.volumeCm3.toFixed(0)} cm3 (~${(st.wetG / 1000).toFixed(2)} kg wet)`,
     `; height ${fmt(st.heightMm)} mm, layers ${st.layers}`,
+    s.originCorner
+      ? `; bed ${s.buildWidth} x ${s.buildDepth} mm, X0 Y0 in the corner: the print is centred at X${fmt(s.buildWidth / 2)} Y${fmt(s.buildDepth / 2)}`
+      : `; bed ${s.bedShape === 'rect' ? `${s.buildWidth} x ${s.buildDepth} mm` : `diameter ${s.buildDiameter} mm`}, X0 Y0 = bed centre`,
     '; UNTESTED ON HARDWARE: do a dry run without clay before printing.',
     fill(s.startGcode, vars),
   ];
 
   const { xyz } = r;
+  // the path has the bed centre at 0,0; printers with X0 Y0 in the corner get it shifted
+  const ox = s.originCorner ? s.buildWidth / 2 : 0;
+  const oy = s.originCorner ? s.buildDepth / 2 : 0;
+  const X = (v: number) => fmt(v + ox);
+  const Y = (v: number) => fmt(v + oy);
   const travelF = Math.round(s.travelSpeed * 60);
   const z0 = xyz[2];
   out.push(`G1 Z${fmt(z0 + 5)} F${travelF} ; clear`);
-  out.push(`G0 X${fmt(xyz[0])} Y${fmt(xyz[1])} F${travelF}`);
+  out.push(`G0 X${X(xyz[0])} Y${Y(xyz[1])} F${travelF}`);
   out.push(`G1 Z${fmt(z0)} F1500`);
   let e = 0;
   out.push('G92 E0');
@@ -116,13 +126,13 @@ export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'):
     const fPart = Math.abs(F - lastF) > F * 0.01 ? ` F${F}` : '';
     if (fPart) lastF = F;
     if (f === FEATURE_TRAVEL) {
-      out.push(`G0 X${fmt(x)} Y${fmt(y)} Z${fmt(z)}${fPart}`);
+      out.push(`G0 X${X(x)} Y${Y(y)} Z${fmt(z)}${fPart}`);
     } else {
       const len = Math.hypot(x - xyz[3 * i - 3], y - xyz[3 * i - 2], z - xyz[3 * i - 1]);
       // thinner or thicker layers (follow the top) carry less or more clay per mm
       const flow = beadArea(nw, r.thick[i]) / beadArea(nw, s.layerHeight);
       e += len * ePerMm * flow * (r.flow?.[i] ?? 1);
-      out.push(`G1 X${fmt(x)} Y${fmt(y)} Z${fmt(z)} E${e.toFixed(4)}${fPart}`);
+      out.push(`G1 X${X(x)} Y${Y(y)} Z${fmt(z)} E${e.toFixed(4)}${fPart}`);
     }
     if (r.dwell[i] > 0) {
       // stand still and keep pushing clay: extrude the volume the nominal flow delivers in that time

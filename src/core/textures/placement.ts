@@ -16,6 +16,15 @@ export interface ImagePlacement {
   /** once; `count` copies evenly around; or as many as fit around until they touch */
   repeat?: RepeatMode;
   repeatCount?: number;
+  /** mm between copies side by side with Fill around */
+  gapU?: number;
+  /** up and down: once; `count` copies stacked upwards from the first; or repeated over the whole height */
+  repeatV?: RepeatMode;
+  repeatVCount?: number;
+  /** mm between copies stacked up and down */
+  gapV?: number;
+  /** blur of the picture before it is used, % of its size */
+  blur?: number;
 }
 
 export const DEFAULT_PLACEMENT: ImagePlacement = {
@@ -27,14 +36,21 @@ export const DEFAULT_PLACEMENT: ImagePlacement = {
   lockScale: true,
   repeat: 'once',
   repeatCount: 4,
+  gapU: 0,
+  repeatV: 'once',
+  repeatVCount: 3,
+  gapV: 0,
+  blur: 0,
 };
 
 const TAU = Math.PI * 2;
 
 /** Copies around the object at this radius. */
 export function copiesAround(p: ImagePlacement, rad: number): number {
-  if (p.repeat === 'count') return Math.max(1, Math.round(p.repeatCount ?? 1));
-  if (p.repeat === 'fill') return Math.max(1, Math.floor((TAU * rad) / Math.max(1, p.width)));
+  if (p.repeat === 'count')
+    return Math.max(1, Math.round(p.repeatCount ?? DEFAULT_PLACEMENT.repeatCount ?? 4));
+  if (p.repeat === 'fill')
+    return Math.max(1, Math.floor((TAU * rad) / Math.max(1, p.width + Math.max(0, p.gapU ?? 0))));
   return 1;
 }
 
@@ -54,7 +70,18 @@ export function placedUV(
   let da = ang - (p.angle * Math.PI) / 180;
   da -= period * Math.round(da / period);
   const s = da * rad;
-  const dz = z - p.zc;
+  let dz = z - p.zc;
+  // copies up and down: from the copy whose centre is nearest
+  const rv = p.repeatV ?? 'once';
+  if (rv !== 'once') {
+    const P = p.hgt + Math.max(0, p.gapV ?? 0);
+    let k = Math.round(dz / P);
+    if (rv === 'count') {
+      const n = Math.max(1, Math.round(p.repeatVCount ?? DEFAULT_PLACEMENT.repeatVCount ?? 3));
+      k = Math.min(n - 1, Math.max(0, k));
+    }
+    dz -= k * P;
+  }
   const r = (-p.rot * Math.PI) / 180;
   const u = (s * Math.cos(r) - dz * Math.sin(r)) / p.width + 0.5;
   const v = (s * Math.sin(r) + dz * Math.cos(r)) / p.hgt + 0.5;

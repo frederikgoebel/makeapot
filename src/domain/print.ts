@@ -26,7 +26,12 @@ export interface PrintSettings {
   infillDensity: number;
   infillPattern: InfillPattern;
   infillAngle: number;
-  solidTop: number;
+  /** Standard layers: solid top layers (count, fill pattern, line angle, spacing % of the width, printed above the model instead of in its last layers) */
+  topLayers: number;
+  topPattern: FloorPattern;
+  topLineAngle: number;
+  topSpacingPct: number;
+  topAbove: boolean;
   /** mm the nozzle rises on travel moves */
   floorLayers: number;
   floorSpacingPct: number;
@@ -41,6 +46,12 @@ export interface PrintSettings {
   textureFadeIn: number;
   /** distance between the points of the printed path, mm */
   segLen: number;
+  /** reduce the model's overhangs before the textures (see SliceSettings) */
+  ohReduce: boolean;
+  ohAngle: number;
+  ohStrength: number;
+  ohSmooth: number;
+  ohInward: boolean;
 }
 
 export const DEFAULT_PRINT: PrintSettings = {
@@ -57,7 +68,11 @@ export const DEFAULT_PRINT: PrintSettings = {
   infillDensity: 0,
   infillPattern: 'lines',
   infillAngle: 45,
-  solidTop: 2,
+  topLayers: 0,
+  topPattern: 'lines',
+  topLineAngle: 45,
+  topSpacingPct: 100,
+  topAbove: false,
   floorLayers: 2,
   floorSpacingPct: 140,
   floorPattern: 'spiral',
@@ -68,6 +83,11 @@ export const DEFAULT_PRINT: PrintSettings = {
   pauseLift: 300,
   textureFadeIn: 0,
   segLen: 1,
+  ohReduce: false,
+  ohAngle: 35,
+  ohStrength: 100,
+  ohSmooth: 20,
+  ohInward: true,
 };
 
 /** Print settings from storage or a file: known keys only, missing ones at their defaults. */
@@ -77,6 +97,13 @@ export function cleanPrint(raw: unknown): PrintSettings {
   for (const [k, def] of Object.entries(DEFAULT_PRINT)) {
     if (typeof src[k] === typeof def) out[k] = src[k];
   }
+  // older projects: "solid top layers" (only with infill) became the top layers
+  if (
+    src.topLayers === undefined &&
+    typeof src.solidTop === 'number' &&
+    Number(src.infillDensity) > 0
+  )
+    out.topLayers = src.solidTop;
   return out as unknown as PrintSettings;
 }
 
@@ -94,6 +121,7 @@ export const TEXTURE_NAMES: Record<TextureType, string> = {
   flow: 'Flow',
   decal: 'Decal',
   offset: 'Offset',
+  reduce: 'Reduce overhangs',
 };
 
 /** Outdent presets: out layer by layer, then back in slowly or in one go (bridging the gap). */
@@ -179,6 +207,8 @@ export function newTexture(type: TextureType): TextureLayer {
       };
     case 'flow':
       return { ...base, amplitude: 40, count: 0, wavelength: 0 };
+    case 'reduce':
+      return { ...base, amplitude: 100, count: 0, ohAngle: 35, ohSmooth: 20, ohInward: true };
     case 'sling':
       return {
         ...base,

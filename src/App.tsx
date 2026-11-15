@@ -5,6 +5,7 @@ import { restoreLastProject, startAutosave } from './actions/projectManager';
 import styles from './components/layout/layout.module.css';
 import { LayerBar } from './components/layout/LayerBar';
 import { ConfirmDialog } from './components/layout/ConfirmDialog';
+import { ExportDialog } from './components/layout/ExportDialog';
 import { ProjectProfilesDialog } from './components/layout/ProjectProfilesDialog';
 import { UnitsDialog } from './components/layout/UnitsDialog';
 import { Welcome } from './components/layout/Welcome';
@@ -109,6 +110,7 @@ export default function App() {
           <UnitsDialog />
           <ProjectProfilesDialog />
           <ConfirmDialog />
+          <ExportDialog />
           <LayerBar />
         </main>
         <Dock side="right" />

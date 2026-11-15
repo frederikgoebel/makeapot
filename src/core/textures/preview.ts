@@ -24,6 +24,8 @@ export function previewRings(
         topCurves: 'closed',
         sampleMm: 3,
         seamAngle: 0,
+        // the small previews show the model as it is
+        ohReduce: false,
       });
     } catch {
       set = null;

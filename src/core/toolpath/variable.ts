@@ -11,43 +11,51 @@ import {
 import { FEATURE_TOP, FEATURE_TRAVEL, FEATURE_WALL, type SliceSettings } from '../types';
 import { blobLift } from '../textures/textures';
 import type { PathBuilder } from './PathBuilder';
-import { floorBelowLayers, floorInsideLayers, type Ring, type RingSet } from './rings';
+import { signedArea } from '../geometry/contour';
+import type { FlaggedLoop } from '../geometry/slice';
+import { floorBelowLayers, floorInsideLayers, type RingSet } from './rings';
 
 const TAU = 2 * Math.PI;
 const MIN_SPEED = 5;
 
 /**
- * Wall radius per angle for one planar ring: the outermost crossing of a ray from (cx, cy) with a
- * wall segment (top-surface segments are skipped). NaN where the ring has no wall at that angle.
+ * Wall radius per angle at one height, from every outer contour of the layer (all separate parts,
+ * e.g. the peaks of a wavy top): the outermost crossing of a ray from (cx, cy) with a wall
+ * segment (top-surface segments are skipped). NaN where there is no wall at that angle.
  */
-function polarProfile(A: Ring, N: number, M: number, cx: number, cy: number): Float64Array {
+function polarProfile(loops: FlaggedLoop[], M: number, cx: number, cy: number): Float64Array {
   const out = new Float64Array(M).fill(NaN);
   const step = TAU / M;
-  for (let k = 0; k < N; k++) {
-    const k2 = (k + 1) % N;
-    if (A.cap[k] && A.cap[k2]) continue;
-    const x1 = A.xy[2 * k] - cx;
-    const y1 = A.xy[2 * k + 1] - cy;
-    const dx = A.xy[2 * k2] - A.xy[2 * k];
-    const dy = A.xy[2 * k2 + 1] - A.xy[2 * k + 1];
-    const a1 = Math.atan2(y1, x1);
-    let d = Math.atan2(y1 + dy, x1 + dx) - a1;
-    while (d > Math.PI) d -= TAU;
-    while (d < -Math.PI) d += TAU;
-    if (Math.abs(d) > 0.9 * Math.PI) continue; // passes the centre: not a wall seen from it
-    const lo = Math.min(a1, a1 + d);
-    const hi = Math.max(a1, a1 + d);
-    for (let b = Math.ceil(lo / step); b <= Math.floor(hi / step); b++) {
-      const th = b * step;
-      const ux = Math.cos(th);
-      const uy = Math.sin(th);
-      const den = ux * dy - uy * dx;
-      if (Math.abs(den) < 1e-12) continue;
-      const r = (x1 * dy - y1 * dx) / den;
-      const u = (x1 * uy - y1 * ux) / den;
-      if (r <= 0 || u < -1e-6 || u > 1 + 1e-6) continue;
-      const bi = ((b % M) + M) % M;
-      if (!(out[bi] >= r)) out[bi] = r;
+  for (const loop of loops) {
+    const N = loop.xy.length / 2;
+    if (N < 3 || signedArea(loop.xy) <= 1) continue; // holes are inner walls
+    const xy = loop.xy;
+    for (let k = 0; k < N; k++) {
+      const k2 = (k + 1) % N;
+      if (loop.cap[k]) continue; // the segment from point k to k + 1 is cut from a top surface
+      const x1 = xy[2 * k] - cx;
+      const y1 = xy[2 * k + 1] - cy;
+      const dx = xy[2 * k2] - xy[2 * k];
+      const dy = xy[2 * k2 + 1] - xy[2 * k + 1];
+      const a1 = Math.atan2(y1, x1);
+      let d = Math.atan2(y1 + dy, x1 + dx) - a1;
+      while (d > Math.PI) d -= TAU;
+      while (d < -Math.PI) d += TAU;
+      if (Math.abs(d) > 0.9 * Math.PI) continue; // passes the centre: not a wall seen from it
+      const lo = Math.min(a1, a1 + d);
+      const hi = Math.max(a1, a1 + d);
+      for (let b = Math.ceil(lo / step); b <= Math.floor(hi / step); b++) {
+        const th = b * step;
+        const ux = Math.cos(th);
+        const uy = Math.sin(th);
+        const den = ux * dy - uy * dx;
+        if (Math.abs(den) < 1e-12) continue;
+        const r = (x1 * dy - y1 * dx) / den;
+        const u = (x1 * uy - y1 * ux) / den;
+        if (r <= 0 || u < -1e-6 || u > 1 + 1e-6) continue;
+        const bi = ((b % M) + M) % M;
+        if (!(out[bi] >= r)) out[bi] = r;
+      }
     }
   }
   return out;
@@ -72,59 +80,68 @@ function fillCircular(v: ArrayLike<number> & { [i: number]: number }, M: number)
 }
 
 /**
- * Height of the top (rim) of the wall at every angle. Where the planar cut for layer j hits the
- * wall/top-surface junction, the rim height there is known exactly; the rest is interpolated
- * around the circle. Returns null when the wall is as tall as the model all the way round.
+ * Height of the top (rim) of the wall at every angle, straight from the mesh: the highest point
+ * of the outer wall (triangles that do not face up like a top surface, and lie on the outline of
+ * the slices: `outerAt` gives the outline radius at an angle bin and height, NaN = none) seen at
+ * that angle from (cx, cy). Steep bits inside the top surface are not mistaken for the rim.
+ * Works for any number of peaks and dips. Edges are sampled finely enough that every
+ * angle bin they pass gets a value; bins without wall are interpolated around the circle.
  */
-function rimHeights(
-  rings: Ring[],
-  wall: Float64Array[],
-  N: number,
+export function rimFromMesh(
+  pos: Float32Array,
   M: number,
   cx: number,
   cy: number,
-  h: number,
-  zmax: number,
+  capCos: number,
+  outerAt: (b: number, z: number) => number,
 ): Float64Array | null {
-  const L = rings.length;
-  const samples: [number, number][] = [];
-  for (let j = 0; j < L; j++) {
-    const A = rings[j];
-    for (let k = 0; k < N; k++) {
-      const k2 = (k + 1) % N;
-      if (!!A.cap[k] === !!A.cap[k2]) continue;
-      const w = A.cap[k] ? k2 : k; // the wall point of the junction
-      const a = Math.atan2(A.xy[2 * w + 1] - cy, A.xy[2 * w] - cx);
-      samples.push([((a % TAU) + TAU) % TAU, (j + 0.5) * h]);
+  const T = new Float64Array(M).fill(-Infinity);
+  const step = TAU / M;
+  const binOf = (x: number, y: number) => {
+    const a = Math.atan2(y - cy, x - cx);
+    return ((Math.round(a / step) % M) + M) % M;
+  };
+  const edge = (i: number, j: number) => {
+    const x1 = pos[i];
+    const y1 = pos[i + 1];
+    const z1 = pos[i + 2];
+    const x2 = pos[j];
+    const y2 = pos[j + 1];
+    const z2 = pos[j + 2];
+    let d = Math.atan2(y2 - cy, x2 - cx) - Math.atan2(y1 - cy, x1 - cx);
+    while (d > Math.PI) d -= TAU;
+    while (d < -Math.PI) d += TAU;
+    const n = Math.min(4096, Math.ceil(Math.abs(d) / (0.5 * step)) + 1);
+    for (let s = 0; s <= n; s++) {
+      const t = s / n;
+      const x = x1 + (x2 - x1) * t;
+      const y = y1 + (y2 - y1) * t;
+      const z = z1 + (z2 - z1) * t;
+      const b = binOf(x, y);
+      if (z <= T[b]) continue;
+      const ro = outerAt(b, z);
+      const r = Math.hypot(x - cx, y - cy);
+      if (r >= ro - Math.max(1.5, 0.04 * ro)) T[b] = z;
     }
+  };
+  for (let i = 0; i + 8 < pos.length; i += 9) {
+    const ux = pos[i + 3] - pos[i];
+    const uy = pos[i + 4] - pos[i + 1];
+    const uz = pos[i + 5] - pos[i + 2];
+    const vx = pos[i + 6] - pos[i];
+    const vy = pos[i + 7] - pos[i + 1];
+    const vz = pos[i + 8] - pos[i + 2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz);
+    if (!(len > 0) || Math.abs(nz) / len > capCos) continue; // top or bottom surface
+    edge(i, i + 3);
+    edge(i + 3, i + 6);
+    edge(i + 6, i);
   }
-  if (!samples.length) return null;
-  // the highest point: the middle of the angles where the wall still exists in the last ring
-  const lastRing = wall[L - 1];
-  const peak: number[] = [];
-  for (let b = 0; b < M; b++) if (!Number.isNaN(lastRing[b])) peak.push(b);
-  if (peak.length && peak.length < M) {
-    // circular middle of the run
-    let start = peak[0];
-    for (const b of peak) if (Number.isNaN(lastRing[(b - 1 + M) % M])) start = b;
-    samples.push([((start + peak.length / 2) * TAU) / M, zmax]);
-  }
-  samples.sort((a, b) => a[0] - b[0]);
-  const T = new Float64Array(M);
-  const n = samples.length;
-  for (let b = 0; b < M; b++) {
-    const th = (b * TAU) / M;
-    let i = samples.findIndex((s) => s[0] > th);
-    if (i < 0) i = 0;
-    const next = samples[i];
-    const prev = samples[(i - 1 + n) % n];
-    let span = next[0] - prev[0];
-    let into = th - prev[0];
-    if (span <= 0) span += TAU;
-    if (into < 0) into += TAU;
-    T[b] = span < 1e-9 ? next[1] : prev[1] + ((next[1] - prev[1]) * into) / span;
-  }
-  return T;
+  for (let b = 0; b < M; b++) if (T[b] === -Infinity) T[b] = NaN;
+  return fillCircular(T, M) ? T : null;
 }
 
 /**
@@ -135,7 +152,12 @@ function rimHeights(
  * The clay per mm follows the local thickness. (Idea: variable-thickness / curved-layer slicing,
  * e.g. CurviSlicer and QuickCurve; here the slicing surface is a simple height field.)
  */
-export function addVariableWall(path: PathBuilder, set: RingSet, s: SliceSettings): string[] {
+export function addVariableWall(
+  path: PathBuilder,
+  set: RingSet,
+  s: SliceSettings,
+  mesh: Float32Array,
+): string[] {
   resetTextureCache();
   const { rings, N, layers: L, zmax } = set;
   const warnings: string[] = [];
@@ -147,14 +169,54 @@ export function addVariableWall(path: PathBuilder, set: RingSet, s: SliceSetting
   const M = N;
   const step = TAU / M;
 
+  // centre: the layers below the top surface (higher up the outline is cut by it, and with a
+  // wavy top it may be a single peak)
   let cx = 0;
   let cy = 0;
-  for (const A of rings) {
-    cx += A.cx / L;
-    cy += A.cy / L;
+  let nc = 0;
+  for (const A of rings)
+    if (!A.cap.some((c) => c)) {
+      cx += A.cx;
+      cy += A.cy;
+      nc++;
+    }
+  if (nc === 0)
+    for (const A of rings) {
+      cx += A.cx;
+      cy += A.cy;
+      nc++;
+    }
+  cx /= nc;
+  cy /= nc;
+  const wall = set.loops.slice(0, L).map((loops) => polarProfile(loops, M, cx, cy));
+  // the outer wall at an angle ends where the outline jumps inwards (onto a steep part of the
+  // top surface) or stops: everything above that at this angle is not wall
+  const jump = Math.max(1, 1.75 * h); // steeper than ~60° inwards in one layer: not the same wall
+  for (let b = 0; b < M; b++) {
+    let last = NaN;
+    let ended = false;
+    for (let j = 0; j < L; j++) {
+      const r = wall[j][b];
+      if (ended) wall[j][b] = NaN;
+      else if (Number.isNaN(r)) {
+        if (!Number.isNaN(last)) ended = true;
+      } else if (!Number.isNaN(last) && last - r > jump) {
+        wall[j][b] = NaN;
+        ended = true;
+      } else last = r;
+    }
   }
-  const wall = rings.map((A) => polarProfile(A, N, M, cx, cy));
-  const T = rimHeights(rings, wall, N, M, cx, cy, h, zmax) ?? new Float64Array(M).fill(zmax);
+  const capCos = Math.cos((s.topAngle * Math.PI) / 180);
+  // outline radius near a height (the slice at or just below it), NaN where there is no wall
+  const outerAt = (b: number, z: number) => {
+    const j = Math.min(L - 1, Math.max(0, Math.round(z / h - 0.5)));
+    for (let d = 0; d <= 2 && j - d >= 0; d++)
+      if (!Number.isNaN(wall[j - d][b])) return wall[j - d][b];
+    return NaN;
+  };
+  const T = rimFromMesh(mesh, M, cx, cy, capCos, outerAt) ?? new Float64Array(M).fill(zmax);
+  // the rim can not lie above the model or below the first wall layer
+  for (let b = 0; b < M; b++) T[b] = Math.min(zmax, Math.max(T[b], (j0 + 2) * h));
 
   // radius table without gaps: along height first, then around
   const R = wall.map((w) => Float64Array.from(w));

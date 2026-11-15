@@ -6,7 +6,11 @@ import {
   dwellSeconds,
   needsCurvature,
   flowFactor,
+  hasReducer,
   radialOffset,
+  newReduceState,
+  ringOffsets,
+  type ReduceState,
   twistAngle,
   type TexCtx,
 } from '../textures/textures';
@@ -38,21 +42,15 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
       ? Math.min(s.printSpeed, Math.max(MIN_SPEED, len / s.minLayerTime))
       : s.printSpeed;
 
-  /** Add one wall point; writes its final xy into `cur` so the next ring can measure overhang. */
-  const point = (
+  /** Base point, outward normal and texture context of one wall point (before any texture). */
+  const where = (
     A: Ring,
     B: Ring | null,
     f: number,
     k: number,
     z: number,
     t: number,
-    speed: number,
-    prev: Float64Array | null,
-    cur: Float64Array,
-    feature: number,
-    /** arrive here with a travel move (hop, optional outside route) instead of extruding */
-    travel = false,
-    route?: Pt2[],
+    arcAt: number,
   ) => {
     const kk = k % N;
     let bx = A.xy[2 * kk];
@@ -78,7 +76,7 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
       z: zr,
       H,
       t,
-      arc,
+      arc: arcAt,
       zStart,
       fadeIn: s.textureFadeIn,
       lh: h,
@@ -88,7 +86,55 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
       rad: Math.hypot(bx - cx, by - cy),
       curv: curved ? curvatureAt(A.nxy, kk, N, A.perimeter) : 0,
     };
-    const off = textures.length ? radialOffset(textures, ctx) : 0;
+    return { bx, by, nx, ny, cx, cy, ctx };
+  };
+
+  // "Reduce overhangs" textures need the whole ring: their offsets are worked out ring by ring
+  // (ringOffsets) and handed to point(); without them every point is worked out on its own
+  const staged = hasReducer(textures);
+  const reduceState: ReduceState = newReduceState();
+  /** offsets of every point (index k) of the ring between A and B (spiral: f = k / N), or of A */
+  const ringOff = (A: Ring, B: Ring | null, z0: number) => {
+    const ctxs: TexCtx[] = [];
+    const bx = new Float64Array(N);
+    const by = new Float64Array(N);
+    const nx = new Float64Array(N);
+    const ny = new Float64Array(N);
+    const step = A.perimeter / N;
+    for (let k = 0; k < N; k++) {
+      const f = B ? k / N : 0;
+      const w = where(A, B, f, k, z0 + f * h, k / N, arc + k * step);
+      bx[k] = w.bx;
+      by[k] = w.by;
+      nx[k] = w.nx;
+      ny[k] = w.ny;
+      ctxs.push(w.ctx);
+    }
+    return ringOffsets(textures, ctxs, bx, by, nx, ny, reduceState, step, h);
+  };
+
+  /** Add one wall point; writes its final xy into `cur` so the next ring can measure overhang. */
+  const point = (
+    A: Ring,
+    B: Ring | null,
+    f: number,
+    k: number,
+    z: number,
+    t: number,
+    speed: number,
+    prev: Float64Array | null,
+    cur: Float64Array,
+    feature: number,
+    /** arrive here with a travel move (hop, optional outside route) instead of extruding */
+    travel = false,
+    route?: Pt2[],
+    /** this ring's offsets from ringOff (with "Reduce overhangs" layers) */
+    offs?: Float64Array,
+  ) => {
+    const kk = k % N;
+    const { bx, by, nx, ny, cx, cy, ctx } = where(A, B, f, k, z, t, arc);
+    const zr = ctx.z;
+    const off = offs ? offs[kk] : textures.length ? radialOffset(textures, ctx) : 0;
     let x = bx + nx * off;
     let y = by + ny * off;
     const tw = textures.length ? twistAngle(textures, zr, H) : 0;
@@ -148,6 +194,7 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
     const z = (j + 1) * h + zOff;
     const speed = ringSpeed(A.perimeter);
     const cur = scratch();
+    const offs = staged ? ringOff(A, null, z) : undefined;
     const left = arcRuns(A.cap, N);
     while (left.length) {
       const n = path.count - 1;
@@ -188,6 +235,7 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
           FEATURE_WALL,
           m === 0 && needTravel,
           route,
+          offs,
         );
       });
       lastK = run[run.length - 1] % N;
@@ -212,9 +260,11 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
       const B = rings[j + 1];
       const speed = ringSpeed((A.perimeter + B.perimeter) / 2);
       const cur = scratch();
+      const offs = staged ? ringOff(A, B, (j + 1) * h + zOff) : undefined;
       for (let k = 0; k < N; k++) {
         const f = k / N;
-        point(A, B, f, k, (j + 1 + f) * h + zOff, f, speed, prev, cur, FEATURE_WALL);
+        const z = (j + 1 + f) * h + zOff;
+        point(A, B, f, k, z, f, speed, prev, cur, FEATURE_WALL, false, undefined, offs);
       }
       prev = cur;
     }
@@ -225,10 +275,26 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
     // closing point on the top contour, then an optional flat finishing ring
     const top = rings[L - 1];
     const speed = ringSpeed(top.perimeter);
-    point(top, null, 0, 0, L * h + zOff, 0, speed, prev, scratch(), FEATURE_WALL);
+    const zTop = L * h + zOff;
+    const offs = staged ? ringOff(top, null, zTop) : undefined;
+    point(top, null, 0, 0, zTop, 0, speed, prev, scratch(), FEATURE_WALL, false, undefined, offs);
     if (s.topFinish) {
       for (let k = 1; k <= N; k++)
-        point(top, null, 0, k, L * h + zOff, k / N, speed, null, scratch(), FEATURE_TOP);
+        point(
+          top,
+          null,
+          0,
+          k,
+          zTop,
+          k / N,
+          speed,
+          null,
+          scratch(),
+          FEATURE_TOP,
+          false,
+          undefined,
+          offs,
+        );
     }
   } else {
     for (let r = 0; r < L - F; r++) {
@@ -240,8 +306,10 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
       const A = rings[j];
       const speed = ringSpeed(A.perimeter);
       const cur = scratch();
+      const z = (j + 1) * h + zOff;
+      const offs = staged ? ringOff(A, null, z) : undefined;
       for (let k = 0; k <= N; k++)
-        point(A, null, 0, k, (j + 1) * h + zOff, k / N, speed, prev, cur, FEATURE_WALL);
+        point(A, null, 0, k, z, k / N, speed, prev, cur, FEATURE_WALL, false, undefined, offs);
       prev = cur;
     }
   }

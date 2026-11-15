@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { colorModesFor, legendFor, type Legend } from '../viewport/toolpathColors';
 import { TEXTURE_NAMES } from '../../domain/print';
 import { useSettingsStore } from '../../store/settingsStore';
+import { useLookStore, type Look } from '../../store/lookStore';
 import { useSliceStore } from '../../store/sliceStore';
 import { useUiStore, type ColorMode, type ViewMode } from '../../store/uiStore';
 import { Segmented } from '../ui/controls';
@@ -75,9 +76,123 @@ function LegendView({ legend, pauses }: { legend: Legend; pauses: boolean }) {
   );
 }
 
+/** Print preview: how the clay is shaded (each option can be removed on its own). */
+function LookOptions() {
+  const look = useLookStore();
+  const range = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    step: number,
+    unit: string,
+    title: string,
+    onChange: (v: number) => void,
+  ) => (
+    <label className={styles.aoRange} title={title}>
+      <span>{label}</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <span className={styles.aoValue}>
+        {value}
+        {unit}
+      </span>
+    </label>
+  );
+  return (
+    <>
+      <span
+        className={styles.optLabel}
+        title="How the print preview is shaded. Only changes the view, not the print or the G-code."
+      >
+        View settings
+      </span>
+      <div className={styles.lookSeg}>
+        <Segmented
+          label="Look"
+          value={look.look}
+          options={LOOKS}
+          onChange={(l: Look) => look.set({ look: l })}
+          titles={LOOK_HINTS}
+        />
+      </div>
+      {look.look === 'soft' && (
+        <>
+          {range(
+            'Strength',
+            look.aoStrength,
+            0,
+            300,
+            1,
+            '%',
+            'How strongly the creases darken: up to 100 % the shading is blended in, above that it gets more contrast',
+            (aoStrength) => look.set({ aoStrength }),
+          )}
+          {range(
+            'Radius',
+            look.aoRadius,
+            1,
+            40,
+            1,
+            ' mm',
+            'How far around each point it looks for things that shade it: small = bead grooves, large = whole forms',
+            (aoRadius) => look.set({ aoRadius }),
+          )}
+        </>
+      )}
+      {look.look === 'relief' && (
+        <>
+          {range(
+            'Strength',
+            look.cavityStrength,
+            0,
+            300,
+            5,
+            '%',
+            'How much the grooves darken and the ridges lighten',
+            (cavityStrength) => look.set({ cavityStrength }),
+          )}
+          {range(
+            'Width',
+            look.cavityWidth,
+            0.5,
+            6,
+            0.5,
+            ' px',
+            'How far apart (on screen) the curvature is measured: small = fine lines in every groove, large = broader shading',
+            (cavityWidth) => look.set({ cavityWidth }),
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+const LOOKS = [
+  ['default', 'Default'],
+  ['soft', 'Soft Shadows'],
+  ['relief', 'Relief'],
+  ['sculpt', 'Sculpt'],
+] as const satisfies readonly (readonly [Look, string])[];
+
+const LOOK_HINTS: Record<Look, string> = {
+  default: 'Studio lights and shadows',
+  soft: 'Studio lights plus ambient occlusion: soft shading in creases and where the print stands. Uses more graphics power.',
+  relief: 'Studio lights plus cavity shading: darker grooves, lighter bead ridges.',
+  sculpt:
+    'Lit from a picture of a clay sphere, as in sculpting programs: the same from every side, no shadows.',
+};
+
 /**
  * View selection with the options of the current view below it: analysis colours and bead size
- * for Layers, the mask overlay for Model.
+ * for Layers, the look for the print preview, the mask overlay for Model.
  */
 export function ViewBar() {
   const storedView = useUiStore((s) => s.view);
@@ -142,6 +257,7 @@ export function ViewBar() {
             />
           </>
         )}
+        {view === 'preview' && result && <LookOptions />}
         {view === 'model' && !painting && (
           <>
             <Check

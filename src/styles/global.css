@@ -84,3 +84,24 @@ button:not(:disabled):not([data-nohover]):hover,
 label[for]:not([data-nohover]):hover {
   filter: brightness(1.12);
 }
+
+/*
+ * Disabled controls look disabled everywhere: faded and partly greyed out (a disabled primary
+ * button is no longer orange), with a "not allowed" pointer and no hover effect. Component styles
+ * set their own colours, so this wins over them.
+ */
+button:disabled,
+[role='button'][aria-disabled='true'],
+[role='slider'][aria-disabled='true'],
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 0.38 !important;
+  filter: grayscale(0.85) !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+}
+label:has(> input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

@@ -1,5 +1,5 @@
-import { makeSection, type ShapeSection, type Vec, shapeMesh, type ShapeSpec } from './shape/shape';
-import { FACETED_MASK_B64 } from './sampleData';
+import sculptureSample from './sculptureSample.json';
+import { coerceShape, shapeMesh, type ShapeSpec } from './shape/shape';
 import type { PrintSettings } from '../domain/print';
 import type { TextureLayer, TextureType } from './types';
 
@@ -55,171 +55,18 @@ export interface DesignSample {
   masks?: Record<number, string>;
 }
 
-type SectionRow = [number, Vec[], ShapeSection['circle']];
-
-/** Sections of the faceted vase: height, outline, perfect-circle data. */
-const FACETED_SECTIONS: SectionRow[] = [
-  [
-    0,
-    [
-      [40, 0],
-      [34.641, 20.0],
-      [20.0, 34.641],
-      [0.0, 40],
-      [-20.0, 34.641],
-      [-34.641, 20.0],
-      [-40, 0.0],
-      [-34.641, -20.0],
-      [-20.0, -34.641],
-      [-0.0, -40],
-      [20.0, -34.641],
-      [34.641, -20.0],
-    ],
-    { cx: 0, cy: 0, r: 40 },
-  ],
-  [
-    70,
-    [
-      [56, 0],
-      [48.4974, 28.0],
-      [28.0, 48.4974],
-      [0.0, 56],
-      [-28.0, 48.4974],
-      [-48.4974, 28.0],
-      [-56, 0.0],
-      [-48.4974, -28.0],
-      [-28.0, -48.4974],
-      [-0.0, -56],
-      [28.0, -48.4974],
-      [48.4974, -28.0],
-    ],
-    { cx: 0, cy: 0, r: 56 },
-  ],
-  [
-    140,
-    [
-      [44, 0],
-      [38.1051, 22.0],
-      [22.0, 38.1051],
-      [0.0, 44],
-      [-22.0, 38.1051],
-      [-38.1051, 22.0],
-      [-44, 0.0],
-      [-38.1051, -22.0],
-      [-22.0, -38.1051],
-      [-0.0, -44],
-      [22.0, -38.1051],
-      [38.1051, -22.0],
-    ],
-    { cx: 0, cy: 0, r: 44 },
-  ],
-  [
-    190,
-    [
-      [38, 0],
-      [32.909, 19.0],
-      [19.0, 32.909],
-      [0.0, 38],
-      [-19.0, 32.909],
-      [-32.909, 19.0],
-      [-38, 0.0],
-      [-32.909, -19.0],
-      [-19.0, -32.909],
-      [-0.0, -38],
-      [19.0, -32.909],
-      [32.909, -19.0],
-    ],
-    { cx: 0, cy: 0, r: 38 },
-  ],
-];
-
-const FACETED_VASE: DesignSample = {
-  shape: {
-    twist: 0,
-    sections: FACETED_SECTIONS.map(([z, verts, circle]) => makeSection(z, verts, 0, circle)),
-  },
-  print: { topAngle: 35, segLen: 1 }, // the default angle and path resolution
-  textures: [
-    {
-      type: 'blobs',
-      enabled: true,
-      amplitude: 0.9,
-      count: 28,
-      wavelength: 3,
-      seed: 1,
-      from: 0,
-      to: 100,
-      solidFrom: 0,
-      solid: 100,
-      blend: 'add',
-      angle: 0,
-      zc: 60,
-      width: 60,
-      hgt: 60,
-      rot: 0,
-      invert: false,
-      lift: 0,
-    },
-    {
-      type: 'ledge',
-      enabled: true,
-      amplitude: 13.5,
-      count: 21,
-      wavelength: 12,
-      seed: 1,
-      from: 0,
-      to: 100,
-      solidFrom: 52,
-      solid: 100,
-      blend: 'add',
-      angle: 0,
-      zc: 60,
-      width: 60,
-      hgt: 60,
-      rot: 0,
-      invert: false,
-      rotStep: 9,
-      curveV: [
-        [0, 0],
-        [0.21052780289330925, 0.15860047785670217],
-        [0.4183184052893309, 0.44681217861173744],
-        [1, 1],
-      ],
-      curveA: [
-        [0, 0],
-        [0.1251271473779385, 0],
-        [0.2178599683544304, 0.11430310768476541],
-        [0.2877380481464738, 0.4601013896633185],
-        [0.383268111437613, 0.8648492488706797],
-        [0.5, 1],
-        [0.6228561539330923, 0.8724076812636534],
-        [0.6976400033905967, 0.5602506188702218],
-        [0.7560748191681735, 0.1941313055400669],
-        [0.8436263844936709, 0],
-        [1, 0],
-      ],
-      maskPattern: {
-        kind: 'simplex',
-        scale: 63,
-        detail: 3,
-        stretch: 1,
-        warp: 0,
-        rotate: 0,
-        coverage: 50,
-        softness: 91,
-        seed: 1,
-        invert: false,
-        curvature: 'either',
-        tilesU: 1,
-        tilesV: 1,
-      },
-    },
-  ],
-  masks: { 0: FACETED_MASK_B64 },
+/** Drawn shape with four stacked textures (fuzzy, zigzag cut by a pattern, waves, blobs). */
+const SCULPTURE: DesignSample = {
+  shape: coerceShape(sculptureSample.shape),
+  textures: sculptureSample.textures as DesignSample['textures'],
+  // only the floor settings come with it
+  print: sculptureSample.print as Partial<PrintSettings>,
 };
 
 export interface Sample {
   name: string;
+  /** one line shown as a tooltip */
+  hint: string;
   slug: string;
   make: () => Float32Array;
   design?: DesignSample;
@@ -228,6 +75,7 @@ export interface Sample {
 export const SAMPLES: Record<string, Sample> = {
   vase: {
     name: 'Vase',
+    hint: 'A simple vase',
     slug: 'vase',
     make: () => {
       const H = 180;
@@ -238,14 +86,16 @@ export const SAMPLES: Record<string, Sample> = {
     },
   },
   bowl: {
-    name: 'Bowl (steep overhangs)',
+    name: 'Bowl',
+    hint: 'Steep overhangs',
     slug: 'bowl',
     make: () => lathe((z) => 40 + 30 * Math.pow(z / 60, 1.4), 60),
   },
-  faceted: {
-    name: 'Faceted vase',
-    slug: 'faceted-vase',
-    make: () => shapeMesh(FACETED_VASE.shape),
-    design: FACETED_VASE,
+  sculpture: {
+    name: 'Sculpture',
+    hint: 'Complex form and textures',
+    slug: 'sculpture',
+    make: () => shapeMesh(SCULPTURE.shape),
+    design: SCULPTURE,
   },
 };

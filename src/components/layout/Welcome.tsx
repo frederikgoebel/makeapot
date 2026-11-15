@@ -35,7 +35,7 @@ export function Welcome() {
         <span>Or try a sample</span>
         <div>
           {Object.entries(SAMPLES).map(([key, s]) => (
-            <Button key={key} small onClick={() => loadSample(key)}>
+            <Button key={key} small title={s.hint} onClick={() => loadSample(key)}>
               {s.name}
             </Button>
           ))}

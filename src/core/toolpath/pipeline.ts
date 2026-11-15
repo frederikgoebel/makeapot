@@ -33,6 +33,11 @@ const ringKey = (s: SliceSettings) =>
     s.seamAngle,
     s.segLen,
     s.sampleMm,
+    s.ohReduce,
+    s.ohAngle,
+    s.ohStrength,
+    s.ohSmooth,
+    s.ohInward,
   ]);
 
 /** Points of the first wall loop (one layer) of a wall built on its own. */
@@ -96,6 +101,13 @@ export function runPipeline(
   }
   // the stages add warnings to the set: never into the cached one
   const set: RingSet = { ...base, warnings: [...base.warnings] };
+  if (s.mode === 'normal' || s.topCurves === 'follow') {
+    const where = s.mode === 'normal' ? 'in Standard layers mode' : 'with “Follow the top”';
+    if (s.textures.some((t) => t.enabled && t.type === 'reduce'))
+      set.warnings.push(`The “Reduce overhangs” texture has no effect ${where}.`);
+    if (s.ohReduce && s.mode === 'normal')
+      set.warnings.push('“Reduce overhangs” of the model has no effect in Standard layers mode.');
+  }
 
   // Spiral / layered / follow walls are built first: the floor then fills the first wall layer
   // as it is printed, textures and all (a displaced wall still stands on floor). Solid walls
@@ -105,7 +117,7 @@ export function runPipeline(
   let outline: Pt[] | undefined;
   if (!solid) {
     wall = new PathBuilder(s, Math.ceil(set.N * (set.layers + 2) * 1.3));
-    if (s.topCurves === 'follow') set.warnings.push(...addVariableWall(wall, set, s));
+    if (s.topCurves === 'follow') set.warnings.push(...addVariableWall(wall, set, s, pos));
     else addWall(wall, set, s);
     // only when a texture moves the wall (blobs and flow leave it where it is)
     const moves = s.textures.some((t) => t.enabled && t.type !== 'blobs' && t.type !== 'flow');
@@ -134,7 +146,10 @@ export function runPipeline(
   if (solid) addNormalWall(path, set, s);
   else if (wall) path.append(wall, FEATURE_WALL);
 
-  const layers = set.layers + floorBelowLayers(s);
+  // solid top layers printed above the model (Standard layers, closed curves)
+  const topAbove =
+    solid && s.topAbove && s.topCurves !== 'open' ? Math.max(0, Math.round(s.topLayers)) : 0;
+  const layers = set.layers + floorBelowLayers(s) + topAbove;
   const pauseS = path.pauseAt > 0 ? s.pauseSeconds : 0;
   const { stats, warnings } = computeStats(path, s, layers, performance.now() - t0, pauseS);
   const n = path.count;

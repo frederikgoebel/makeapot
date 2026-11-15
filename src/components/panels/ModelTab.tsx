@@ -51,7 +51,7 @@ export function ModelTab() {
               >
                 <option value="">Sample model…</option>
                 {Object.entries(SAMPLES).map(([key, s]) => (
-                  <option key={key} value={key}>
+                  <option key={key} value={key} title={s.hint}>
                     {s.name}
                   </option>
                 ))}

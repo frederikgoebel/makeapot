@@ -10,6 +10,7 @@ import {
   type Vec,
 } from '../../core/shape/shape';
 import { dragSymmetric } from '../../core/shape/symmetry';
+import { bedExtent } from '../../core/bed';
 import { useActiveProfile } from '../../hooks/useProfiles';
 import { useModelStore } from '../../store/modelStore';
 import { useUiStore } from '../../store/uiStore';
@@ -67,7 +68,8 @@ export function TopView() {
   const setVertex = useUiStore((s) => s.setShapeVertex);
   const symX = useUiStore((s) => s.symX);
   const symY = useUiStore((s) => s.symY);
-  const { buildDiameter } = useActiveProfile('printer');
+  const printer = useActiveProfile('printer');
+  const [bedW, bedD] = bedExtent(printer);
   /** view half-size, frozen while a point is dragged so the point does not run from the cursor */
   const [frozen, setFrozen] = useState<number | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
@@ -208,7 +210,11 @@ export function TopView() {
         </text>
         <line x1={-R} x2={R} y1={0} y2={0} className={styles.axis} />
         <line x1={0} x2={0} y1={-R} y2={R} className={styles.axis} />
-        {buildDiameter / 2 < R && <circle r={buildDiameter / 2} className={styles.bed} />}
+        {printer.bedShape === 'rect'
+          ? Math.min(bedW, bedD) / 2 < R && (
+              <rect x={-bedW / 2} y={-bedD / 2} width={bedW} height={bedD} className={styles.bed} />
+            )
+          : bedW / 2 < R && <circle r={bedW / 2} className={styles.bed} />}
         {neighbours.map((s) => (
           <path key={s.z} d={path(sectionOutline(s))} className={styles.ghostShape} />
         ))}

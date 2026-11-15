@@ -9,8 +9,7 @@ export const TEST_WIDTH = 4;
 /** Settings from the built-in profiles, with small overrides for fast tests. */
 export function testSettings(o: Partial<SliceSettings> = {}): SliceSettings {
   const s = resolveSliceSettings(
-    BUILTIN_PROFILES.printer.find((p) => p.id === 'printer-wasp-2040') ??
-      BUILTIN_PROFILES.printer[0],
+    BUILTIN_PROFILES.printer[0],
     BUILTIN_PROFILES.nozzle[1],
     BUILTIN_PROFILES.clay[0],
     DEFAULT_PRINT,
@@ -18,6 +17,9 @@ export function testSettings(o: Partial<SliceSettings> = {}): SliceSettings {
   );
   return {
     ...s,
+    // a smaller bed (the tests were written for a WASP 2040: Ø200 x 400 mm)
+    buildDiameter: 200,
+    buildHeight: 400,
     layerHeight: 2,
     extrusionRate: beadArea(TEST_WIDTH, 2) * s.printSpeed,
     nozzle: 3,
@@ -70,6 +72,48 @@ export function tube(R = 24, r = 12, h = 40, n = 96): Float32Array {
     tri(P(r, i, h), P(R, i + 1, h), P(r, i + 1, h));
     tri(P(r, i, 0), P(R, i, 0), P(R, i + 1, 0));
     tri(P(r, i, 0), P(R, i + 1, 0), P(r, i + 1, 0));
+  }
+  return Float32Array.from(out);
+}
+
+/**
+ * Closed mesh: cylinder whose top edge waves up and down (`lobes` peaks), closed by a gently
+ * curved top surface; above the lowest dip a slice has several separate parts.
+ */
+export function wavyTop(
+  r = 40,
+  h = 80,
+  amp = 15,
+  lobes = 3,
+  n = 192,
+  rows = 40,
+  cap = true,
+): Float32Array {
+  const out: number[] = [];
+  const tri = (a: number[], b: number[], c: number[]) => out.push(...a, ...b, ...c);
+  const P = (i: number, j: number) => {
+    const a = (2 * Math.PI * i) / n;
+    const top = h + amp * Math.sin(lobes * a);
+    return [r * Math.cos(a), r * Math.sin(a), (top * j) / rows];
+  };
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < rows; j++) {
+      tri(P(i, j), P(i + 1, j), P(i + 1, j + 1));
+      tri(P(i, j), P(i + 1, j + 1), P(i, j + 1));
+    }
+  // top surface: rings from the rim to the centre, height easing to h
+  const C = (i: number, q: number) => {
+    const a = (2 * Math.PI * i) / n;
+    const rr = r * (1 - q / 8);
+    return [rr * Math.cos(a), rr * Math.sin(a), h + amp * Math.sin(lobes * a) * (1 - q / 8)];
+  };
+  for (let i = 0; i < n; i++) {
+    if (cap)
+      for (let q = 0; q < 8; q++) {
+        tri(C(i, q), C(i + 1, q), C(i + 1, q + 1));
+        tri(C(i, q), C(i + 1, q + 1), C(i, q + 1));
+      }
+    tri([0, 0, 0], P(i + 1, 0), P(i, 0));
   }
   return Float32Array.from(out);
 }

@@ -1,8 +1,9 @@
 import type { TextureLayer } from '../types';
 import { curveAt, curveFast, type CurvePoint } from './curve';
-import { sampleImage, sampleMask } from './mask';
+import { blurredImage, sampleImage, sampleMask } from './mask';
 import { placedUV } from './placement';
 import { DEFAULT_PATTERN, patternMask } from './noise';
+import { leanLimit, reduceRing } from './overhangReduce';
 
 export interface TexCtx {
   z: number;
@@ -78,15 +79,27 @@ export const needsCurvature = (layers: TextureLayer[]): boolean =>
         (l.type === 'offset' && l.pattern?.kind === 'curvature')),
   );
 
+/**
+ * The mask values of the point being worked on: a layer's mask is asked for several times per
+ * point (its offset, the clip weight of the layer below it, flow, blobs), and a noise pattern
+ * costs a few noise lookups each time.
+ */
+let memoCtx: TexCtx | null = null;
+const memo = new Map<TextureLayer, number>();
+
 /** Painted mask times pattern mask (noise, stripes, image ...) at a point; 1 where there is none. */
 function maskValue(l: TextureLayer, c: TexCtx): number {
+  if (!l.mask && !l.maskPattern) return 1;
+  if (c !== memoCtx) {
+    memoCtx = c;
+    memo.clear();
+  } else {
+    const v = memo.get(l);
+    if (v !== undefined) return v;
+  }
   let m = l.mask ? sampleMask(l.mask, c.u, c.v) : 1;
-  if (m > 0 && l.maskPattern)
-    m *= patternMask(
-      l.maskPattern,
-      { ang: c.ang, rad: c.rad, z: c.z, H: c.H, u: c.u, v: c.v, curv: c.curv },
-      l.maskImage,
-    );
+  if (m > 0 && l.maskPattern) m *= patternMask(l.maskPattern, c, l.maskImage);
+  memo.set(l, m);
   return m;
 }
 
@@ -95,7 +108,7 @@ function decalValue(l: TextureLayer, c: TexCtx): number {
   if (!l.image) return -1;
   const uv = placedUV(l, c.ang, c.rad, c.z);
   if (!uv) return -1;
-  const g = sampleImage(l.image, uv[0], uv[1]);
+  const g = sampleImage(blurredImage(l.image, l.blur), uv[0], uv[1]);
   return l.invert ? 1 - g : g;
 }
 
@@ -222,8 +235,115 @@ export function radialOffset(layers: TextureLayer[], c: TexCtx): number {
 const fadeGate = (c: TexCtx) =>
   c.fadeIn > 0 ? smooth((c.z - c.zStart) / c.fadeIn) : c.z >= c.zStart ? 1 : 0;
 
-/** Layers that push the wall in or out (the others twist it, stand still or change the flow). */
-const isOffset = (l: TextureLayer) => l.type !== 'twist' && l.type !== 'blobs' && l.type !== 'flow';
+/**
+ * Layers that push the wall in or out (the others twist it, stand still, change the flow or
+ * reduce overhangs, which needs whole rings: see ringOffsets).
+ */
+const isOffset = (l: TextureLayer) =>
+  l.type !== 'twist' && l.type !== 'blobs' && l.type !== 'flow' && l.type !== 'reduce';
+
+/** True when an enabled "Reduce overhangs" layer is in the stack (the wall then goes ring by ring). */
+export const hasReducer = (layers: TextureLayer[]): boolean =>
+  layers.some((l) => l.enabled && l.type === 'reduce');
+
+/** What "Reduce overhangs" layers remember of the previous ring (see ringOffsets). */
+export interface ReduceState {
+  /** base points of the previous ring (x0, y0, x1, y1 ...) */
+  base: Float64Array | null;
+  /** per reducer layer: the offsets of the previous ring right after it (mm, corrected) */
+  stages: Map<TextureLayer, Float64Array>;
+}
+export const newReduceState = (): ReduceState => ({ base: null, stages: new Map() });
+
+/**
+ * Radial offsets (mm along the outward normals) of one whole ring of points, in stack order.
+ * Like radialOffset point by point, except for "Reduce overhangs" layers: such a layer looks at
+ * the offsets the layers above it made, compares them with the previous ring at the same stage
+ * and pulls back where the wall now leans further than the angle allows (spread along the
+ * ring). The model's own lean is kept: where the model itself leans further, the textures may
+ * not add to it, but the model is not changed (that is the model option). The layers below a
+ * reducer add their offsets afterwards, so they may lean out again.
+ *
+ * @param ctx   texture context of every point (index = point index in the ring)
+ * @param bx, by, nx, ny  base points and outward unit normals
+ * @param state what the reducers remember of the previous ring; updated for the next ring
+ * @param step  distance between neighbouring points, mm
+ * @param dz    height between this ring and the previous one, mm
+ */
+export function ringOffsets(
+  layers: TextureLayer[],
+  ctx: TexCtx[],
+  bx: Float64Array,
+  by: Float64Array,
+  nx: Float64Array,
+  ny: Float64Array,
+  state: ReduceState,
+  step: number,
+  dz: number,
+): Float64Array {
+  const n = ctx.length;
+  const gate = new Float64Array(n);
+  for (let k = 0; k < n; k++) gate[k] = fadeGate(ctx[k]);
+  // how far the model itself leans out past the ring below at each point
+  const baseOut = new Float64Array(n).fill(NaN);
+  const pb = state.base;
+  if (pb && pb.length === 2 * n)
+    for (let k = 0; k < n; k++)
+      baseOut[k] = (bx[k] - pb[2 * k]) * nx[k] + (by[k] - pb[2 * k + 1]) * ny[k];
+  const off = new Float64Array(n);
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    if (!l.enabled) continue;
+    if (l.type === 'reduce') {
+      const prev = state.stages.get(l);
+      const lim = leanLimit(l.ohAngle ?? 35, dz);
+      const out = new Float64Array(n).fill(NaN);
+      const maxOut = new Float64Array(n);
+      const maxIn = new Float64Array(n);
+      const weight = new Float64Array(n);
+      for (let k = 0; k < n; k++) {
+        if (prev && prev.length === n && !Number.isNaN(baseOut[k]))
+          out[k] = baseOut[k] + off[k] * gate[k] - prev[k];
+        maxOut[k] = Math.max(lim, baseOut[k] || 0);
+        maxIn[k] = Math.max(lim, -(baseOut[k] || 0));
+        if (gate[k] > 0) weight[k] = gate[k] * layerStrength(layers, i, ctx[k]);
+      }
+      const corr = reduceRing(out, maxOut, maxIn, weight, step, {
+        angle: l.ohAngle ?? 35,
+        strength: l.amplitude / 100,
+        smooth: l.ohSmooth ?? 20,
+        inward: !!l.ohInward,
+      });
+      const stage = new Float64Array(n);
+      for (let k = 0; k < n; k++) {
+        if (gate[k] > 0) off[k] += corr[k] / gate[k];
+        stage[k] = off[k] * gate[k];
+      }
+      state.stages.set(l, stage);
+      continue;
+    }
+    if (!isOffset(l)) continue;
+    for (let k = 0; k < n; k++) {
+      if (gate[k] === 0) continue;
+      const t = offsetTerms(l, ctx[k], gate[k]);
+      if (!t) continue;
+      let m = t[1];
+      if (l.blend === 'clip' || l.blend === 'clipOut') {
+        m *= clipWeight(l, layers, i, ctx[k]);
+        if (m === 0) continue;
+      }
+      off[k] = blendInto(off[k], t[0], m, l.blend);
+    }
+  }
+  const base = new Float64Array(2 * n);
+  for (let k = 0; k < n; k++) {
+    base[2 * k] = bx[k];
+    base[2 * k + 1] = by[k];
+  }
+  state.base = base;
+  for (let k = 0; k < n; k++) off[k] *= gate[k];
+  return off;
+}
 
 /**
  * One offset layer at a point: its offset in mm and its weight (height range x masks; for an
@@ -304,7 +424,7 @@ function layerStrength(layers: TextureLayer[], i: number, c: TexCtx): number {
   const l = layers[i];
   let st: number;
   if (l.type === 'twist') st = heightMask(l, c.z, c.H);
-  else if (l.type === 'blobs' || l.type === 'flow') {
+  else if (l.type === 'blobs' || l.type === 'flow' || l.type === 'reduce') {
     st = heightMask(l, c.z, c.H);
     if (st > 0) st *= maskValue(l, c);
   } else {

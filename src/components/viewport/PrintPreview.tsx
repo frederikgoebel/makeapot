@@ -4,12 +4,16 @@ import {
   DirectionalLight,
   Euler,
   InstancedMesh,
+  MeshMatcapMaterial,
   Matrix4,
   PMREMGenerator,
   ShadowMaterial,
   SphereGeometry,
 } from 'three';
+import { useLookStore } from '../../store/lookStore';
+import { createMatcapTexture } from './clayMatcap';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { bedExtent, bedRadius } from '../../core/bed';
 import { useActiveProfile } from '../../hooks/useProfiles';
 import { useSliceStore } from '../../store/sliceStore';
 import { useUiStore } from '../../store/uiStore';
@@ -99,24 +103,41 @@ export function PrintPreview() {
   const settings = useSliceStore((s) => s.usedSettings);
   const layer = useUiStore((s) => s.layer);
   const invalidate = useThree((s) => s.invalidate);
-  const { buildDiameter } = useActiveProfile('printer');
+  const printer = useActiveProfile('printer');
+  const [bedW, bedD] = bedExtent(printer);
+  const round = printer.bedShape !== 'rect';
   const clayColor = useActiveProfile('clay').color;
   const layerHeight = settings?.layerHeight ?? 1;
 
   const grain = useMemo(() => createGrainTexture(), []);
-  const material = useMemo(() => clipByLayerFrom(createClayMaterial(grain)), [grain]);
+  const clay = useMemo(() => clipByLayerFrom(createClayMaterial(grain)), [grain]);
+  // matcap look (view option): lit from a picture of a lit clay sphere instead of the lights
+  const matcapOn = useLookStore((s) => s.look === 'sculpt');
+  const matcap = useMemo(
+    () => clipByLayerFrom(new MeshMatcapMaterial({ matcap: createMatcapTexture() })),
+    [],
+  );
+  useEffect(
+    () => () => {
+      matcap.matcap?.dispose();
+      matcap.dispose();
+    },
+    [matcap],
+  );
+  const material = matcapOn ? matcap : clay;
   useEffect(() => {
-    material.color.set(clayColor);
+    clay.color.set(clayColor);
+    matcap.color.set(clayColor);
     invalidate();
-  }, [material, clayColor, invalidate]);
+  }, [clay, matcap, clayColor, invalidate]);
   const shadowCatcher = useMemo(() => new ShadowMaterial({ opacity: 0.35 }), []);
   useEffect(
     () => () => {
-      material.dispose();
+      clay.dispose();
       grain.dispose();
       shadowCatcher.dispose();
     },
-    [material, grain, shadowCatcher],
+    [clay, grain, shadowCatcher],
   );
 
   // clay blobs: a sphere of the extruded volume at every dwell point
@@ -170,7 +191,7 @@ export function PrintPreview() {
   if (view !== 'preview' || !bead) return null;
   return (
     <>
-      <StudioLighting radius={buildDiameter / 2} />
+      <StudioLighting radius={bedRadius(printer)} />
       <mesh
         geometry={bead.geometry}
         material={material}
@@ -180,7 +201,7 @@ export function PrintPreview() {
       />
       {blobs && <primitive object={blobs.mesh} />}
       <mesh position={[0, 0, 0.05]} receiveShadow material={shadowCatcher}>
-        <circleGeometry args={[buildDiameter / 2, 96]} />
+        {round ? <circleGeometry args={[bedW / 2, 96]} /> : <planeGeometry args={[bedW, bedD]} />}
       </mesh>
     </>
   );

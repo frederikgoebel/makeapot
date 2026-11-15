@@ -13,6 +13,7 @@ import type { ProjectMeta } from '../../domain/projectLibrary';
 import { confirmDialog } from '../../store/confirmStore';
 import { useProjectStore } from '../../store/projectStore';
 import { MenuButton } from '../ui/Menu';
+import { useExportStore } from '../../store/exportStore';
 import { Button } from '../ui/controls';
 import styles from './panels.module.css';
 
@@ -206,6 +207,12 @@ export function ProjectTab() {
                     label: 'Download',
                     title: 'Save this project as a file',
                     onSelect: () => void downloadStoredProject(p.id),
+                  },
+                  {
+                    label: 'Download preview model…',
+                    title:
+                      'Slice this project and save the printed clay beads (what the print preview shows) as a 3D model: STL, OBJ or GLB',
+                    onSelect: () => useExportStore.getState().open(p.id),
                   },
                   { label: 'Delete', danger: true, onSelect: () => void askDelete(p) },
                 ]}

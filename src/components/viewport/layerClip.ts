@@ -11,6 +11,8 @@ import { useUiStore } from '../../store/uiStore';
  */
 const plane = new Plane(new Vector3(0, 0, 1), 1e9);
 const planes = [plane];
+/** the lower handle's cut, for screen-space effects that draw the scene with their own materials */
+export const layerClipPlanes: Plane[] = planes;
 /** the same cut height (mm) for the screen-space lines, which clip in their own shader */
 const zMin = { value: -1e9 };
 

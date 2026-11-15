@@ -17,7 +17,11 @@ export const PRINT_FIELDS: Record<keyof PrintSettings, PrintFieldLabel> = {
   infillDensity: { label: 'Infill', unit: '%' },
   infillPattern: { label: 'Infill pattern' },
   infillAngle: { label: 'Infill angle', unit: '°' },
-  solidTop: { label: 'Solid top layers' },
+  topLayers: { label: 'Solid top layers' },
+  topPattern: { label: 'Top pattern' },
+  topLineAngle: { label: 'Top line angle', unit: '°' },
+  topSpacingPct: { label: 'Top line spacing', unit: '% of width' },
+  topAbove: { label: 'Add the top layers above the model' },
   floorLayers: { label: 'Floor layers' },
   floorPattern: { label: 'Pattern' },
   floorAngle: { label: 'Line angle', unit: '°' },
@@ -32,6 +36,11 @@ export const PRINT_FIELDS: Record<keyof PrintSettings, PrintFieldLabel> = {
   rotX: { label: 'Rotate X', unit: '°' },
   rotY: { label: 'Rotate Y', unit: '°' },
   rotZ: { label: 'Rotate Z', unit: '°' },
+  ohReduce: { label: 'Reduce overhangs' },
+  ohAngle: { label: 'Max overhang', unit: '°' },
+  ohStrength: { label: 'Overhang strength', unit: '%' },
+  ohSmooth: { label: 'Overhang smoothing', unit: 'mm' },
+  ohInward: { label: 'Reduce inward overhangs' },
 };
 
 export const MODES: readonly (readonly [PrintMode, string])[] = [

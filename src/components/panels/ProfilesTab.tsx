@@ -9,6 +9,7 @@ import { useLayoutStore } from '../../store/layoutStore';
 import { Button, Section } from '../ui/controls';
 import { PrintPanel } from './PrintPanel';
 import { ProfileDialog } from './ProfileDialog';
+import { ProfileWizard } from './ProfileWizard';
 import styles from './panels.module.css';
 
 const KIND_LABELS = [
@@ -17,8 +18,17 @@ const KIND_LABELS = [
   ['clay', 'Clay'],
 ] as const satisfies readonly (readonly [ProfileKind, string])[];
 
+/** value of the last dropdown item, which opens the "Add profile" steps */
+const ADD = '__add__';
+
 /** The three active profiles at a glance, with the bead width they add up to. */
-function ActiveSetup({ onEdit }: { onEdit: (kind: ProfileKind) => void }) {
+function ActiveSetup({
+  onEdit,
+  onAdd,
+}: {
+  onEdit: (kind: ProfileKind) => void;
+  onAdd: (kind: ProfileKind) => void;
+}) {
   const [message, setMessage] = useState<string | null>(null);
   const fileId = useId();
   const select = useSettingsStore((s) => s.selectProfile);
@@ -36,13 +46,17 @@ function ActiveSetup({ onEdit }: { onEdit: (kind: ProfileKind) => void }) {
             )}
             {KIND_LABELS.find(([k]) => k === kind)?.[1]}
           </span>
-          <select value={selected[kind]} onChange={(e) => select(kind, e.target.value)}>
+          <select
+            value={selected[kind]}
+            onChange={(e) => (e.target.value === ADD ? onAdd(kind) : select(kind, e.target.value))}
+          >
             {profiles[kind].map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
                 {p.builtin ? '' : ' ★'}
               </option>
             ))}
+            <option value={ADD}>Add …</option>
           </select>
           <Button small onClick={() => onEdit(kind)} title={`Edit the ${kind} profile`}>
             Edit
@@ -98,12 +112,14 @@ function ActiveSetup({ onEdit }: { onEdit: (kind: ProfileKind) => void }) {
 
 export function ProfilesTab() {
   const [editing, setEditing] = useState<ProfileKind | null>(null);
+  const [adding, setAdding] = useState<ProfileKind | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const resetLayout = useLayoutStore((s) => s.reset);
 
   return (
     <>
-      <ActiveSetup onEdit={setEditing} />
+      <ActiveSetup onEdit={setEditing} onAdd={setAdding} />
+      {adding && <ProfileWizard kind={adding} onClose={() => setAdding(null)} />}
       {editing && <ProfileDialog kind={editing} onClose={() => setEditing(null)} />}
       <PrintPanel />
       <Section title="Reset">

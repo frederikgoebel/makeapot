@@ -4,6 +4,7 @@ import { commitProjectName } from '../../actions/projectManager';
 import { useProjectStore } from '../../store/projectStore';
 import { useSaveStatusText } from './SaveStatus';
 import { redo, undo, useHistoryStore } from '../../store/historyStore';
+import { AboutDialog } from './AboutDialog';
 import { HistoryDialog } from './HistoryDialog';
 import { useSliceStore } from '../../store/sliceStore';
 import { Logo } from './Logo';
@@ -18,6 +19,7 @@ export function TopBar() {
   const setName = useProjectStore((s) => s.setName);
   const saveText = useSaveStatusText();
   const [showHistory, setShowHistory] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   return (
     <header className={styles.top}>
       <div className={styles.brand}>
@@ -69,8 +71,15 @@ export function TopBar() {
         >
           <span className={styles.lbl}>Download</span>G-code
         </Button>
+        <Button
+          onClick={() => setShowAbout(true)}
+          title="About Clay Slicer, contact and the open-source licences"
+        >
+          About
+        </Button>
       </div>
       {showHistory && <HistoryDialog onClose={() => setShowHistory(false)} />}
+      {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
     </header>
   );
 }

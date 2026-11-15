@@ -5,6 +5,7 @@ import { useUiStore } from '../../store/uiStore';
 import { Bed } from './Bed';
 import { CameraRig } from './CameraRig';
 import { PrintPreview } from './PrintPreview';
+import { PostEffects } from './PostEffects';
 import { ModelMesh } from './ModelMesh';
 import { ShapeHandles } from './ShapeHandles';
 import { Toolpath } from './Toolpath';
@@ -42,6 +43,7 @@ export function Viewport({ mesh }: { mesh: Float32Array | null }) {
         <ShapeHandles />
         <Toolpath />
         <PrintPreview />
+        <PostEffects />
         {mesh && <CameraRig mesh={mesh} />}
         <ViewCubeBridge />
         <OrbitControls

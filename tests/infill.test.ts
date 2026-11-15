@@ -3,7 +3,7 @@ import { patternMask, DEFAULT_PATTERN } from '../src/core/textures/noise';
 import { lathe } from '../src/core/samples';
 import { infillSegments } from '../src/core/toolpath/infill';
 import { runPipeline } from '../src/core/toolpath/pipeline';
-import { FEATURE_INFILL, FEATURE_WALL } from '../src/core/types';
+import { FEATURE_INFILL, FEATURE_TOP, FEATURE_WALL } from '../src/core/types';
 import { cylinder, testSettings, tube } from './helpers';
 
 const base = { mode: 'normal' as const, floorLayers: 1, topCurves: 'closed' as const };
@@ -26,8 +26,8 @@ describe('standard layers: walls and infill', () => {
   });
 
   it('fills between the walls, never inside the hole, and more density means more clay', () => {
-    const a = runPipeline(mesh, testSettings({ ...base, infillDensity: 20, solidTop: 0 }));
-    const b = runPipeline(mesh, testSettings({ ...base, infillDensity: 50, solidTop: 0 }));
+    const a = runPipeline(mesh, testSettings({ ...base, infillDensity: 20, topLayers: 0 }));
+    const b = runPipeline(mesh, testSettings({ ...base, infillDensity: 50, topLayers: 0 }));
     expect(count(a, FEATURE_INFILL)).toBeGreaterThan(50);
     for (let i = 0; i < a.count; i++)
       if (a.feature[i] === FEATURE_INFILL) {
@@ -40,7 +40,7 @@ describe('standard layers: walls and infill', () => {
   });
 
   it('density is roughly the share of the area that is filled', () => {
-    const s = testSettings({ ...base, infillDensity: 30, solidTop: 0, wallCount: 1 });
+    const s = testSettings({ ...base, infillDensity: 30, topLayers: 0, wallCount: 1 });
     const r = runPipeline(cylinder(30, 30), s);
     const width = 4; // test bead width
     // mid-height layers only: the area inside the wall times the density
@@ -56,9 +56,10 @@ describe('standard layers: walls and infill', () => {
     const one = runPipeline(mesh, testSettings({ ...base, wallCount: 1 }));
     const three = runPipeline(mesh, testSettings({ ...base, wallCount: 3 }));
     expect(count(three, FEATURE_WALL)).toBeGreaterThan(count(one, FEATURE_WALL) * 2);
-    const solid = runPipeline(mesh, testSettings({ ...base, infillDensity: 10, solidTop: 2 }));
-    const none = runPipeline(mesh, testSettings({ ...base, infillDensity: 10, solidTop: 0 }));
-    expect(lengthOf(solid, FEATURE_INFILL)).toBeGreaterThan(lengthOf(none, FEATURE_INFILL) * 1.5);
+    const solid = runPipeline(mesh, testSettings({ ...base, infillDensity: 10, topLayers: 2 }));
+    const none = runPipeline(mesh, testSettings({ ...base, infillDensity: 10, topLayers: 0 }));
+    expect(lengthOf(solid, FEATURE_TOP)).toBeGreaterThan(0);
+    expect(lengthOf(none, FEATURE_TOP)).toBe(0);
   });
 
   it('grid and triangles run in several directions', () => {
@@ -67,7 +68,7 @@ describe('standard layers: walls and infill', () => {
         cylinder(25, 20),
         testSettings({ ...base, infillDensity: 25, infillPattern }),
       );
-      expect(count(r, FEATURE_INFILL)).toBeGreaterThan(30);
+      expect(count(r, FEATURE_INFILL)).toBeGreaterThan(20);
     }
   });
 });
@@ -187,5 +188,75 @@ describe('overhang in standard layers', () => {
     const r = runPipeline(Float32Array.from(out), normal());
     expect(r.stats.maxOverhangDeg).toBeGreaterThan(18);
     expect(r.stats.maxOverhangDeg).toBeLessThan(24);
+  });
+});
+
+describe('solid top layers (standard layers)', () => {
+  const mesh = tube(24, 12, 30);
+  const s = (o: Record<string, unknown>) =>
+    testSettings({ ...base, infillDensity: 15, topLayers: 3, ...o });
+  const tops = (r: ReturnType<typeof runPipeline>) => {
+    const zs = new Set<number>();
+    for (let i = 0; i < r.count; i++) if (r.feature[i] === FEATURE_TOP) zs.add(r.xyz[3 * i + 2]);
+    return [...zs].sort((a, b) => a - b);
+  };
+
+  for (const topPattern of ['lines', 'grid', 'insets', 'spiral'] as const)
+    it(`${topPattern}: fills the last layers between the walls, the hole stays open`, () => {
+      const r = runPipeline(mesh, s({ topPattern }));
+      const z = tops(r);
+      expect(z.length).toBe(3);
+      let inHole = 0;
+      for (let i = 0; i < r.count; i++)
+        if (r.feature[i] === FEATURE_TOP && Math.hypot(r.xyz[3 * i], r.xyz[3 * i + 1]) < 12)
+          inHole++;
+      expect(inHole).toBe(0);
+      expect(lengthOf(r, FEATURE_TOP)).toBeGreaterThan(200);
+    });
+
+  it('can sit above the model instead of replacing its last layers', () => {
+    const inside = runPipeline(mesh, s({}));
+    const above = runPipeline(mesh, s({ topAbove: true }));
+    const zi = tops(inside);
+    const za = tops(above);
+    expect(za[0]).toBeGreaterThan(zi[zi.length - 1]);
+    expect(za.length).toBe(3);
+    expect(above.stats.layers).toBe(inside.stats.layers + 3);
+  });
+
+  it('older projects keep their solid top layers', async () => {
+    const { cleanPrint } = await import('../src/domain/print');
+    expect(cleanPrint({ solidTop: 3, infillDensity: 20 }).topLayers).toBe(3);
+    expect(cleanPrint({ solidTop: 3, infillDensity: 0 }).topLayers).toBe(0);
+  });
+});
+
+describe('solid top layers at every height', () => {
+  // a wide drum (r 30, up to z 20) with a narrow tower on it (r 14, up to z 40)
+  const stepped = lathe((z) => (z < 20 ? 30 : 14), 40, 400, 96);
+  const r = runPipeline(
+    stepped,
+    testSettings({ ...base, infillDensity: 15, topLayers: 2, topPattern: 'lines' }),
+  );
+  const topAt = (zLo: number, zHi: number) => {
+    const pts: [number, number][] = [];
+    for (let i = 0; i < r.count; i++) {
+      const z = r.xyz[3 * i + 2];
+      if (r.feature[i] === FEATURE_TOP && z > zLo && z < zHi)
+        pts.push([r.xyz[3 * i], r.xyz[3 * i + 1]]);
+    }
+    return pts;
+  };
+
+  it('closes the shoulder of the drum, around the tower but not under it', () => {
+    const shoulder = topAt(16, 21);
+    expect(shoulder.length).toBeGreaterThan(20);
+    for (const [x, y] of shoulder) expect(Math.hypot(x, y)).toBeGreaterThan(10);
+    expect(Math.max(...shoulder.map(([x, y]) => Math.hypot(x, y)))).toBeGreaterThan(22);
+  });
+
+  it('closes the top of the tower, and leaves the middle of the drum as infill', () => {
+    expect(topAt(36, 41).length).toBeGreaterThan(10);
+    expect(topAt(4, 15).length).toBe(0);
   });
 });

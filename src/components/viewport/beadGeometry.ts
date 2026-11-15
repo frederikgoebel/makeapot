@@ -28,8 +28,16 @@ export function buildBeadMesh(
   geometry.setAttribute('uv', new BufferAttribute(a.uv, 2));
   if (colors) {
     const col = new Float32Array(n * RING * 3);
-    for (let i = 0; i < n; i++)
-      for (let k = 0; k < RING; k++) col.set(colors.subarray(3 * i, 3 * i + 3), (i * RING + k) * 3);
+    for (let i = 0, o = 0; i < n; i++) {
+      const r = colors[3 * i];
+      const g = colors[3 * i + 1];
+      const b = colors[3 * i + 2];
+      for (let k = 0; k < RING; k++, o += 3) {
+        col[o] = r;
+        col[o + 1] = g;
+        col[o + 2] = b;
+      }
+    }
     geometry.setAttribute('color', new BufferAttribute(col, 3));
   }
   geometry.setIndex(new BufferAttribute(a.idx, 1));

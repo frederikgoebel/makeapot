@@ -485,3 +485,17 @@
   opacity: 0.4;
   cursor: default;
 }
+.bedShape {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 8px 0 4px;
+  font-size: 12px;
+}
+.brushRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}

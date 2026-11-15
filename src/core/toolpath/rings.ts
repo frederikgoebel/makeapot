@@ -3,6 +3,7 @@ import { meshHeight } from '../geometry/mesh';
 import { sliceLayersFlagged, type FlaggedLoop } from '../geometry/slice';
 import type { SliceSettings } from '../types';
 import { pointsFor, sampleStep } from './sampling';
+import { leanLimit, reduceRing } from '../textures/overhangReduce';
 
 /** One layer's outer contour, resampled to N points starting at the seam. */
 export interface Ring {
@@ -60,21 +61,39 @@ export function buildRings(pos: Float32Array, s: SliceSettings): RingSet {
   const outers: FlaggedLoop[] = [];
   let islandsAt = -1;
   let holesAt = -1;
+  let prevC: [number, number] | null = null;
   for (let j = 0; j < L; j++) {
     let best: FlaggedLoop | null = null;
     let bestArea = 0;
     let islands = 0;
     let holes = 0;
+    const parts: [FlaggedLoop, number][] = [];
     for (const loop of sliced[j]) {
       const a = signedArea(loop.xy);
       if (a > 1) {
         islands++;
+        parts.push([loop, a]);
         if (a > bestArea) {
           bestArea = a;
           best = loop;
         }
       } else if (a < -1) holes++;
     }
+    // several parts (e.g. the peaks of a wavy top): keep following the part that continues the
+    // one below instead of the largest, so the wall does not jump between peaks layer by layer
+    if (parts.length > 1 && prevC) {
+      let bestD = Infinity;
+      for (const [loop, a] of parts) {
+        if (a < 0.15 * bestArea) continue;
+        const [x, y] = centroid(loop.xy);
+        const d = Math.hypot(x - prevC[0], y - prevC[1]);
+        if (d < bestD) {
+          bestD = d;
+          best = loop;
+        }
+      }
+    }
+    if (best) prevC = centroid(best.xy);
     if (!best) {
       warnings.push(
         `No closed contour at layer ${j + 1}; the print is cut off there (is the mesh watertight?).`,
@@ -87,9 +106,9 @@ export function buildRings(pos: Float32Array, s: SliceSettings): RingSet {
     outers.push(best);
   }
   if (L < F + 2) throw new Error('Not enough valid layers to build a print.');
-  if (islandsAt >= 0 && !normal)
+  if (islandsAt >= 0 && !normal && s.topCurves !== 'follow')
     warnings.push(
-      `Several separate parts from layer ${islandsAt + 1} up: only the largest one is printed.`,
+      `Several separate parts from layer ${islandsAt + 1} up (e.g. peaks of a wavy top): only one is printed. “Non-planar top: Follow the top” prints all of them.`,
     );
   if (holesAt >= 0 && !normal)
     warnings.push(
@@ -123,5 +142,51 @@ export function buildRings(pos: Float32Array, s: SliceSettings): RingSet {
       cap: r.flag,
     };
   });
+  if (s.ohReduce) reduceModelOverhangs(rings, N, h, s);
   return { rings, N, layers: L, zmax, warnings, loops: sliced.slice(0, L) };
+}
+
+/**
+ * The model option "Reduce overhangs": every ring is compared with the (already corrected) ring
+ * below it and pulled back where it leans out further than the angle allows. Changes the rings
+ * in place (points, normals, perimeter), so the floor, the wall and the textures all follow.
+ */
+export function reduceModelOverhangs(
+  rings: Ring[],
+  N: number,
+  h: number,
+  s: Pick<SliceSettings, 'ohAngle' | 'ohStrength' | 'ohSmooth' | 'ohInward'>,
+): void {
+  const o = {
+    angle: s.ohAngle,
+    strength: s.ohStrength / 100,
+    smooth: s.ohSmooth,
+    inward: s.ohInward,
+  };
+  const lim = leanLimit(s.ohAngle, h);
+  const out = new Float64Array(N);
+  for (let j = 1; j < rings.length; j++) {
+    const r = rings[j];
+    const b = rings[j - 1].xy;
+    for (let k = 0; k < N; k++)
+      out[k] =
+        (r.xy[2 * k] - b[2 * k]) * r.nxy[2 * k] +
+        (r.xy[2 * k + 1] - b[2 * k + 1]) * r.nxy[2 * k + 1];
+    const corr = reduceRing(out, lim, lim, null, r.perimeter / N, o);
+    let moved = false;
+    for (let k = 0; k < N; k++)
+      if (corr[k] !== 0) {
+        r.xy[2 * k] += r.nxy[2 * k] * corr[k];
+        r.xy[2 * k + 1] += r.nxy[2 * k + 1] * corr[k];
+        moved = true;
+      }
+    if (!moved) continue;
+    r.nxy = normals(r.xy);
+    let p = 0;
+    for (let k = 0; k < N; k++) {
+      const q = (k + 1) % N;
+      p += Math.hypot(r.xy[2 * q] - r.xy[2 * k], r.xy[2 * q + 1] - r.xy[2 * k + 1]);
+    }
+    r.perimeter = p;
+  }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runPipeline } from '../src/core/toolpath/pipeline';
 import { FEATURE_WALL } from '../src/core/types';
-import { cylinder, slantedCylinder, testSettings } from './helpers';
+import { cylinder, slantedCylinder, testSettings, wavyTop } from './helpers';
 
 const tilt = Math.tan((20 * Math.PI) / 180);
 
@@ -53,4 +53,26 @@ describe('follow the top (variable layer height)', () => {
     const n = l.count - 1;
     expect(l.xyz[3 * n + 2]).toBeCloseTo(40 + tilt * l.xyz[3 * n], 0);
   });
+});
+
+describe('follow the top with a wavy top (several peaks)', () => {
+  const mesh = wavyTop(40, 80, 15, 3);
+  for (const mode of ['spiral', 'layered'] as const)
+    it(`${mode}: stays on the wall up to every peak and dip`, () => {
+      const r = runPipeline(mesh, testSettings({ mode, topCurves: 'follow', floorLayers: 1 }));
+      expect(r.warnings.join(' ')).not.toMatch(/separate parts/);
+      let top = 0;
+      const first = r.feature.findIndex((f) => f === FEATURE_WALL);
+      for (let i = first; i < r.count; i++) {
+        const rad = Math.hypot(r.xyz[3 * i], r.xyz[3 * i + 1]);
+        expect(rad).toBeGreaterThan(35);
+        expect(rad).toBeLessThan(42);
+        top = Math.max(top, r.xyz[3 * i + 2]);
+      }
+      expect(top).toBeGreaterThan(92); // reaches the peaks (95)
+      // the last turn runs along the rim: low at the dips (65), high at the peaks
+      const last = r.count - 1;
+      const a = Math.atan2(r.xyz[3 * last + 1], r.xyz[3 * last]);
+      expect(r.xyz[3 * last + 2]).toBeCloseTo(80 + 15 * Math.sin(3 * a), -1);
+    });
 });

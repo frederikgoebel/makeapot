@@ -23,10 +23,12 @@ interface Job {
   settings: SliceSettings;
 }
 
-/** The clay preview is (or will be) on screen: let the worker build its mesh too. */
+/** The clay preview or the bead view of the layers is (or will be) on screen: let the worker build the bead mesh too. */
 const wantsBeads = () => {
   const ui = useUiStore.getState();
-  return ui.view === 'preview' || ui.paint.textureId !== null;
+  return (
+    ui.view === 'preview' || ui.paint.textureId !== null || (ui.view === 'layers' && ui.showBeads)
+  );
 };
 
 let seq = 0;

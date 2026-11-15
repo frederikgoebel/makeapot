@@ -1,4 +1,8 @@
-import type { ImagePlacement, RepeatMode } from '../../core/textures/placement';
+import {
+  DEFAULT_PLACEMENT,
+  type ImagePlacement,
+  type RepeatMode,
+} from '../../core/textures/placement';
 import { Segmented } from '../ui/controls';
 import { Slider } from '../ui/Slider';
 import styles from './panels.module.css';
@@ -7,6 +11,11 @@ const REPEATS = [
   ['once', 'Once'],
   ['count', 'Repeat'],
   ['fill', 'Fill around'],
+] as const satisfies readonly (readonly [RepeatMode, string])[];
+const REPEATS_V = [
+  ['once', 'Once'],
+  ['count', 'Repeat'],
+  ['fill', 'Fill height'],
 ] as const satisfies readonly (readonly [RepeatMode, string])[];
 
 const LOCK_CLOSED = 'M5 7V5a3 3 0 0 1 6 0v2M4 7h8v6H4z';
@@ -22,6 +31,7 @@ export function PlacementControls({
 }) {
   const locked = p.lockScale !== false;
   const repeat = p.repeat ?? 'once';
+  const repeatV = p.repeatV ?? 'once';
   // with the lock on, the other side follows in proportion
   const setW = (width: number) =>
     onChange(locked && p.width > 0 ? { width, hgt: (p.hgt * width) / p.width } : { width });
@@ -117,7 +127,7 @@ export function PlacementControls({
       {repeat === 'count' && (
         <Slider
           label="Copies around"
-          value={p.repeatCount ?? 4}
+          value={p.repeatCount ?? DEFAULT_PLACEMENT.repeatCount ?? 4}
           min={1}
           max={40}
           step={1}
@@ -127,11 +137,66 @@ export function PlacementControls({
         />
       )}
       {repeat === 'fill' && (
-        <p className={styles.hint}>
-          As many copies as fit around, side by side until they touch (fewer where the object is
-          narrower).
-        </p>
+        <>
+          <Slider
+            label="Gap around"
+            value={p.gapU ?? 0}
+            min={0}
+            max={200}
+            step={1}
+            unit="mm"
+            hint="Space between copies side by side, in mm. With Repeat the copies are spread evenly around instead, so the gap follows from their number."
+            onChange={(gapU) => onChange({ gapU })}
+          />
+          <p className={styles.hint}>
+            As many copies as fit around with this gap (fewer where the object is narrower).
+          </p>
+        </>
       )}
+      <Segmented
+        label="Repeat up and down"
+        value={repeatV}
+        options={REPEATS_V}
+        onChange={(r) => onChange({ repeatV: r })}
+      />
+      {repeatV === 'count' && (
+        <Slider
+          label="Copies upwards"
+          value={p.repeatVCount ?? DEFAULT_PLACEMENT.repeatVCount ?? 3}
+          min={1}
+          max={40}
+          step={1}
+          unit="×"
+          hint="How many copies are stacked: the first at the set height, the others above it."
+          onChange={(repeatVCount) => onChange({ repeatVCount })}
+        />
+      )}
+      {repeatV !== 'once' && (
+        <Slider
+          label="Gap up and down"
+          value={p.gapV ?? 0}
+          min={0}
+          max={200}
+          step={1}
+          unit="mm"
+          hint={
+            repeatV === 'fill'
+              ? 'Space between copies stacked up and down, in mm. Fill height repeats the picture above and below the set height over the whole object.'
+              : 'Space between copies stacked up and down, in mm.'
+          }
+          onChange={(gapV) => onChange({ gapV })}
+        />
+      )}
+      <Slider
+        label="Blur"
+        value={p.blur ?? 0}
+        min={0}
+        max={20}
+        step={0.5}
+        unit="%"
+        hint="Softens the picture before it is used, in % of its size: hard edges become slopes (decals) or soft transitions (masks)."
+        onChange={(blur) => onChange({ blur })}
+      />
     </>
   );
 }

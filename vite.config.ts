@@ -5,7 +5,14 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   base: './',
   plugins: [react()],
-  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 1500,
+    rolldownOptions: {
+      // rhino3dm (the .3dm export) has a Node.js branch that never runs in the browser
+      external: ['ws', 'fs', 'path', 'crypto', 'module', 'url'],
+    },
+  },
   worker: { format: 'es' },
   test: { include: ['tests/**/*.test.ts'] },
 });

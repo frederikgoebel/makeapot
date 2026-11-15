@@ -4,7 +4,7 @@ import { BufferAttribute, BufferGeometry, Color, Mesh, Vector3 } from 'three';
 import { createBrushCursorMaterial } from './brushCursor';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { meshHeight } from '../../core/geometry/mesh';
-import { Stroke } from '../../core/textures/mask';
+import { blurredImage, Stroke } from '../../core/textures/mask';
 import { centreTable, OVERLAY_H, OVERLAY_W, patternTexture } from '../../core/textures/maskOverlay';
 import { DEFAULT_PLACEMENT, type ImagePlacement } from '../../core/textures/placement';
 import type { Mask } from '../../core/types';
@@ -127,10 +127,11 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
             mode: 2,
           }
         : null;
+  const picBlur = picture?.place.blur ?? 0;
   const picTexture = useMemo(
-    () => (picture ? createPictureTexture(picture.image) : null),
+    () => (picture ? createPictureTexture(blurredImage(picture.image, picBlur)) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [picture?.image],
+    [picture?.image, picBlur],
   );
   useEffect(() => () => picTexture?.dispose(), [picTexture]);
   const hasPicture = picture !== null;
@@ -151,7 +152,11 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
       u.uPicPlace.value.set((pl.angle * Math.PI) / 180, pl.zc, pl.width, pl.hgt);
       u.uPicRot.value = (pl.rot * Math.PI) / 180;
       u.uPicRepeat.value = pl.repeat === 'count' ? 1 : pl.repeat === 'fill' ? 2 : 0;
-      u.uPicCount.value = pl.repeatCount ?? 1;
+      u.uPicCount.value = pl.repeatCount ?? DEFAULT_PLACEMENT.repeatCount ?? 4;
+      u.uPicGapU.value = Math.max(0, pl.gapU ?? 0);
+      u.uPicRepV.value = pl.repeatV === 'count' ? 1 : pl.repeatV === 'fill' ? 2 : 0;
+      u.uPicCountV.value = pl.repeatVCount ?? DEFAULT_PLACEMENT.repeatVCount ?? 3;
+      u.uPicPeriodV.value = Math.max(1e-3, pl.hgt + Math.max(0, pl.gapV ?? 0));
       u.uPicInvert.value = picture.invert ? 1 : 0;
     }
     invalidate();

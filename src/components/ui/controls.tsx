@@ -74,13 +74,16 @@ export function Toggle({
   label,
   checked,
   onChange,
+  title,
 }: {
   label: string;
   checked: boolean;
   onChange: (v: boolean) => void;
+  /** tooltip */
+  title?: string;
 }) {
   return (
-    <label className={styles.toggle}>
+    <label className={styles.toggle} title={title}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>{label}</span>
     </label>
@@ -119,6 +122,7 @@ export function Segmented<T extends string>({
   onChange,
   label,
   disabled,
+  titles,
 }: {
   value: T;
   options: readonly (readonly [T, string])[];
@@ -126,6 +130,8 @@ export function Segmented<T extends string>({
   label: string;
   /** options that cannot be picked right now */
   disabled?: (v: T) => boolean;
+  /** tooltip per option */
+  titles?: Partial<Record<T, string>>;
 }) {
   return (
     <div className={styles.seg} role="group" aria-label={label}>
@@ -134,6 +140,7 @@ export function Segmented<T extends string>({
           key={v}
           type="button"
           aria-pressed={v === value}
+          title={titles?.[v]}
           disabled={disabled?.(v)}
           className={v === value ? styles.on : undefined}
           onClick={() => onChange(v)}

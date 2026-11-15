@@ -3,6 +3,8 @@ import type { BlendMode, TextureType } from '../core/types';
 export interface TexField {
   key:
     | 'lift'
+    | 'ohAngle'
+    | 'ohSmooth'
     | 'rotStep'
     | 'layersDown'
     | 'amplitude'
@@ -52,7 +54,47 @@ const WAVE: TexField[] = [
   },
 ];
 
+/** Shared by the "Reduce overhangs" texture and the model option (same words, same ranges). */
+export const REDUCE_HINTS = {
+  angle:
+    'Steepest lean allowed, in degrees from vertical. Where the wall leans out further than this from the layer below, it is pulled back in. The clay profile’s “Overhang max” is a good start.',
+  strength:
+    'How much of the extra lean is removed: 100 % = the angle is never exceeded, 50 % = halfway.',
+  smooth:
+    'Width along the wall over which a correction is spread, in mm, so the wall leans in gently instead of getting a dent. 0 = only the points that lean too far.',
+  inward: 'Also limit leaning inwards: a single bead hangs over the inside there just as well.',
+};
+
 export const FIELDS: Record<TextureType, TexField[]> = {
+  reduce: [
+    {
+      key: 'ohAngle',
+      label: 'Max overhang',
+      min: 0,
+      max: 75,
+      step: 1,
+      unit: '°',
+      hint: REDUCE_HINTS.angle,
+    },
+    {
+      key: 'amplitude',
+      label: 'Strength',
+      min: 0,
+      max: 100,
+      step: 1,
+      unit: '%',
+      hint: REDUCE_HINTS.strength,
+    },
+    {
+      key: 'ohSmooth',
+      label: 'Smoothing',
+      min: 0,
+      max: 100,
+      step: 1,
+      unit: 'mm',
+      hint: REDUCE_HINTS.smooth,
+    },
+  ],
   fuzzy: [
     {
       key: 'amplitude',

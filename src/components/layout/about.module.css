@@ -1,0 +1,120 @@
+.intro {
+  margin: 10px 0 8px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.dim {
+  color: var(--dim);
+  font-size: 12px;
+}
+.h {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--dim);
+  padding: 4px 6px 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.table td {
+  padding: 4px 6px 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  vertical-align: top;
+}
+.table td:last-child,
+.table th:last-child {
+  text-align: right;
+  padding-right: 0;
+  white-space: nowrap;
+}
+.table small {
+  color: var(--dim);
+}
+.table a {
+  color: var(--text);
+}
+.table a:hover {
+  color: var(--accent);
+}
+a.license {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.table a.license {
+  color: var(--accent);
+}
+a.license:hover {
+  text-decoration: underline;
+}
+.more {
+  margin-top: 14px;
+}
+.more summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.notices {
+  margin: 14px 0 0;
+  font-size: 12px;
+}
+.notices a {
+  color: var(--accent);
+}
+.text {
+  margin: 6px 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.list {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.text a,
+.list a,
+.intro a {
+  color: var(--accent);
+}
+.contact {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 -18px 4px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+}
+.tab,
+.tabOn {
+  padding: 10px 10px 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--dim);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+}
+.tab:hover {
+  color: var(--text);
+}
+.tabOn {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}

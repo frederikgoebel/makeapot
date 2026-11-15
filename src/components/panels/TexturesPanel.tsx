@@ -1,5 +1,5 @@
 import type { BlendMode, TextureLayer, TextureType } from '../../core/types';
-import { BLENDS, FIELDS } from '../../domain/textureFields';
+import { BLENDS, FIELDS, REDUCE_HINTS } from '../../domain/textureFields';
 import { DEFAULT_PLACEMENT } from '../../core/textures/placement';
 import { PlacementControls } from './PlacementControls';
 import { ImageThumb } from './ImageThumb';
@@ -51,12 +51,24 @@ function PaintTools({ id }: { id: string }) {
         Drag on the model to paint where this texture applies. Right mouse button rotates the view.
         Switch to Model to see the mask (with its pattern) on the surface.
       </p>
-      <Segmented
-        label="Brush mode"
-        value={paint.erase ? 'erase' : 'add'}
-        options={BRUSH_MODES}
-        onChange={(m) => patchPaint({ erase: m === 'erase' })}
-      />
+      <div className={styles.brushRow}>
+        <Segmented
+          label="Brush mode"
+          value={paint.erase ? 'erase' : 'add'}
+          options={BRUSH_MODES}
+          onChange={(m) => patchPaint({ erase: m === 'erase' })}
+        />
+        <Button small onClick={() => invert(id)} title="Swap painted and unpainted areas">
+          Invert
+        </Button>
+        <Button
+          small
+          onClick={() => clear(id)}
+          title="Remove everything painted: the texture applies everywhere again"
+        >
+          Clear mask
+        </Button>
+      </div>
       <Slider
         label="Brush size"
         value={paint.radius}
@@ -87,14 +99,6 @@ function PaintTools({ id }: { id: string }) {
         hint="How much one stroke adds: a stroke at 20% gives 20% of the texture, five strokes over the same spot give 100%. Within one stroke it does not build up."
         onChange={(opacity) => patchPaint({ opacity })}
       />
-      <div className={styles.buttonRow}>
-        <Button small onClick={() => clear(id)} title="Texture applies everywhere again">
-          Everywhere
-        </Button>
-        <Button small onClick={() => invert(id)}>
-          Invert
-        </Button>
-      </div>
     </div>
   );
 }
@@ -406,7 +410,8 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
   const hasImage = useImageStore((s) => Boolean(s.images[tex.id]));
   const clipCount = useTextureClipboard((s) => s.items.length);
   const fileId = useId();
-  const layered = tex.type !== 'twist' && tex.type !== 'blobs' && tex.type !== 'flow';
+  const whereOnly = tex.type === 'blobs' || tex.type === 'flow' || tex.type === 'reduce';
+  const layered = tex.type !== 'twist' && !whereOnly;
   const selected = useUiStore((s) => s.selectedTex === tex.id);
   const setSelectedTex = useUiStore((s) => s.setSelectedTex);
 
@@ -568,6 +573,20 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
             </>
           )}
           {tex.type === 'offset' && <PatternTools tex={tex} which="pattern" />}
+          {tex.type === 'reduce' && (
+            <>
+              <Toggle
+                label="Also inwards"
+                title={REDUCE_HINTS.inward}
+                checked={!!tex.ohInward}
+                onChange={(ohInward) => patch(tex.id, { ohInward })}
+              />
+              <p className={styles.hint}>
+                Smooths what the textures above it made, where it leans out too far. Textures below
+                it are added afterwards and may lean out again. Shows in Layers and Print preview.
+              </p>
+            </>
+          )}
           {tex.type === 'decal' && (
             <>
               <PlacementControls value={tex} onChange={(v) => patch(tex.id, v)} />
@@ -605,7 +624,7 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
               onChange={(blend: BlendMode) => patch(tex.id, { blend })}
             />
           )}
-          {(tex.type === 'blobs' || tex.type === 'flow') && (
+          {whereOnly && (
             <SelectField
               label="Where"
               value={tex.blend === 'clip' || tex.blend === 'clipOut' ? tex.blend : 'add'}

@@ -3,10 +3,57 @@ import { exportActiveProfile } from '../../actions/profileActions';
 import type { ProfileKind, ProfileMap } from '../../domain/profiles';
 import { useActiveProfile } from '../../hooks/useProfiles';
 import { useSettingsStore } from '../../store/settingsStore';
-import { Button } from '../ui/controls';
+import { Button, Segmented } from '../ui/controls';
 import { Slider } from '../ui/Slider';
 import type { FieldDef } from './profileFields';
 import styles from './panels.module.css';
+
+/** Round beds have a diameter, rectangular ones a width and depth. */
+function shown(p: object, key: string): boolean {
+  if (!('bedShape' in p)) return true;
+  const rect = (p as ProfileMap['printer']).bedShape === 'rect';
+  if (key === 'buildDiameter') return !rect;
+  if (key === 'buildWidth' || key === 'buildDepth') return rect;
+  return true;
+}
+
+/** Bed shape (round delta / rectangular cartesian) and, for rectangular beds, where X0 Y0 is. */
+function BedShapeControls() {
+  const printer = useActiveProfile('printer');
+  const patch = useSettingsStore((s) => s.patchProfile);
+  return (
+    <div className={styles.bedShape}>
+      <span title="Round bed: delta printers (WASP Delta and similar). Rectangular bed: cartesian / gantry printers.">
+        Bed
+      </span>
+      <Segmented
+        label="Bed shape"
+        value={printer.bedShape}
+        options={[
+          ['round', 'Round (delta)'],
+          ['rect', 'Rectangular'],
+        ]}
+        onChange={(bedShape) => patch('printer', { bedShape })}
+      />
+      {printer.bedShape === 'rect' && (
+        <>
+          <span title="Where X0 Y0 of the printer is. The G-code is shifted so the print sits in the middle of the bed.">
+            X0 Y0
+          </span>
+          <Segmented
+            label="Origin"
+            value={printer.origin}
+            options={[
+              ['corner', 'Front-left corner'],
+              ['center', 'Bed centre'],
+            ]}
+            onChange={(origin) => patch('printer', { origin })}
+          />
+        </>
+      )}
+    </div>
+  );
+}
 
 interface Props<K extends ProfileKind> {
   kind: K;
@@ -80,8 +127,9 @@ export function ProfileEditor<K extends ProfileKind>({ kind, fields, children }:
           <small>Shown on the model and in the print preview. Does not change the print.</small>
         </label>
       )}
+      {kind === 'printer' && <BedShapeControls />}
       {(['gcode', 'analysis'] as const).map((usage) => {
-        const list = fields.filter((f) => f.usage === usage);
+        const list = fields.filter((f) => f.usage === usage && shown(active, f.key));
         if (!list.length && !(usage === 'gcode' && children)) return null;
         return (
           <fieldset key={usage} className={styles.group}>
