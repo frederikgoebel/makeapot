@@ -10,7 +10,8 @@ import {
   ShadowMaterial,
   SphereGeometry,
 } from 'three';
-import { useLookStore } from '../../store/lookStore';
+import { lookOf, useLookStore } from '../../store/lookStore';
+import { useShallow } from 'zustand/react/shallow';
 import { createMatcapTexture } from './clayMatcap';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { bedExtent, bedRadius } from '../../core/bed';
@@ -34,7 +35,6 @@ function StudioLighting({ radius }: { radius: number }) {
     const room = new RoomEnvironment();
     const target = pmrem.fromScene(room, 0.04);
     scene.environment = target.texture;
-    scene.environmentIntensity = 0.3;
     scene.environmentRotation.x = Math.PI / 2; // the room is Y-up, this scene is Z-up
     invalidate();
     return () => {
@@ -50,13 +50,22 @@ function StudioLighting({ radius }: { radius: number }) {
   const key = useRef<DirectionalLight>(null);
   const fill = useRef<DirectionalLight>(null);
   const camera = useThree((s) => s.camera);
+  const light = useLookStore(useShallow(lookOf));
+  const ambient = light.ambient / 100;
+
+  useEffect(() => {
+    scene.environmentIntensity = 0.3 * ambient;
+    invalidate();
+  }, [scene, ambient, invalidate]);
 
   // The lights travel with the camera (around the vertical axis), so whatever you look at is lit.
   useFrame(() => {
     const a = Math.atan2(camera.position.y, camera.position.x);
     const place = (l: DirectionalLight | null, da: number, up: number, r: number) =>
       l?.position.set(Math.cos(a + da) * r, Math.sin(a + da) * r, up);
-    place(key.current, 0.45, reach * 1.6, reach * 1.5);
+    const dist = reach * 2.2;
+    const e = (Math.min(88, Math.max(2, light.height)) * Math.PI) / 180;
+    place(key.current, (light.dir * Math.PI) / 180, dist * Math.sin(e), dist * Math.cos(e));
     place(fill.current, -0.9, reach * 0.8, reach * 1.5);
     scene.environmentRotation.copy(
       new Euler().setFromRotationMatrix(
@@ -67,19 +76,21 @@ function StudioLighting({ radius }: { radius: number }) {
     );
   });
 
+  useEffect(invalidate, [light.height, light.dir, light.power, invalidate]);
+
   return (
     <>
-      <hemisphereLight args={['#fff4e8', '#3a2c24', 0.25]} position={[0, 0, 1]} />
+      <hemisphereLight args={['#fff4e8', '#3a2c24', 0.25 * ambient]} position={[0, 0, 1]} />
       <directionalLight
         ref={fill}
         position={[-reach, -reach, reach]}
-        intensity={1.1}
+        intensity={(1.1 * light.fill) / 100}
         color="#e9f0ff"
       />
       <directionalLight
         ref={key}
         position={[reach * 1.2, -reach * 1.4, reach * 2]}
-        intensity={3}
+        intensity={(3 * light.power) / 100}
         color="#fff1e0"
         castShadow
         shadow-mapSize={[2048, 2048]}
@@ -112,7 +123,7 @@ export function PrintPreview() {
   const grain = useMemo(() => createGrainTexture(), []);
   const clay = useMemo(() => clipByLayerFrom(createClayMaterial(grain)), [grain]);
   // matcap look (view option): lit from a picture of a lit clay sphere instead of the lights
-  const matcapOn = useLookStore((s) => s.look === 'sculpt');
+  const matcapOn = useLookStore((s) => lookOf(s).matcap);
   const matcap = useMemo(
     () => clipByLayerFrom(new MeshMatcapMaterial({ matcap: createMatcapTexture() })),
     [],

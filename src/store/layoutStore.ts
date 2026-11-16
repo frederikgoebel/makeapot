@@ -32,6 +32,12 @@ interface LayoutState {
   width: Record<DockSide, number>;
   /** stacking order of floating windows (last = on top) */
   stack: PanelId[];
+  /** a dock folded to a thin strip at its side */
+  folded: Record<DockSide, boolean>;
+  /** floating windows folded to their title bar */
+  shut: Partial<Record<PanelId, boolean>>;
+  setFolded: (side: DockSide, folded: boolean) => void;
+  setShut: (id: PanelId, shut: boolean) => void;
   /** Move a panel to a dock or into a floating window (optionally at a position). */
   setPlace: (id: PanelId, place: Place, rect?: Partial<FloatRect>) => void;
   /** Make sure a panel is visible: select its tab, or raise its window. */
@@ -57,6 +63,8 @@ const initial = () => ({
   active: { left: 'model', right: null } as Record<DockSide, PanelId | null>,
   width: { left: 340, right: 340 },
   stack: [] as PanelId[],
+  folded: { left: false, right: false } as Record<DockSide, boolean>,
+  shut: {} as Partial<Record<PanelId, boolean>>,
 });
 
 export const panelsIn = (place: Record<PanelId, Place>, side: Place): PanelId[] =>
@@ -99,9 +107,15 @@ export const useLayoutStore = create<LayoutState>()(
       showPanel: (id) =>
         set((s) => {
           const place = s.place[id];
-          if (place === 'float') return { stack: [...s.stack.filter((p) => p !== id), id] };
-          return { active: { ...s.active, [place]: id } };
+          if (place === 'float')
+            return {
+              stack: [...s.stack.filter((p) => p !== id), id],
+              shut: { ...s.shut, [id]: false },
+            };
+          return { active: { ...s.active, [place]: id }, folded: { ...s.folded, [place]: false } };
         }),
+      setFolded: (side, folded) => set((s) => ({ folded: { ...s.folded, [side]: folded } })),
+      setShut: (id, shut) => set((s) => ({ shut: { ...s.shut, [id]: shut } })),
       activate: (side, id) => set((s) => ({ active: { ...s.active, [side]: id } })),
       setWidth: (side, w) => set((s) => ({ width: { ...s.width, [side]: clampW(w) } })),
       setRect: (id, rect) =>
@@ -119,6 +133,8 @@ export const useLayoutStore = create<LayoutState>()(
         active: s.active,
         width: s.width,
         stack: s.stack,
+        folded: s.folded,
+        shut: s.shut,
       }),
       // tolerate a layout saved by a different version: unknown panels are ignored, new ones default
       merge: (persisted, current) => {
@@ -139,6 +155,8 @@ export const useLayoutStore = create<LayoutState>()(
           active: fixActive(place, { ...base.active, ...p.active }),
           width: { left: clampW(p.width?.left ?? 340), right: clampW(p.width?.right ?? 340) },
           stack: (p.stack ?? []).filter((id) => PANEL_ORDER.includes(id) && place[id] === 'float'),
+          folded: { left: !!p.folded?.left, right: !!p.folded?.right },
+          shut: Object.fromEntries(PANEL_ORDER.map((id) => [id, !!p.shut?.[id]])),
         };
       },
     },
@@ -149,7 +167,7 @@ export const useLayoutStore = create<LayoutState>()(
 export function useModelPanelVisible(): boolean {
   return useLayoutStore((s) => {
     const p = s.place.model;
-    return p === 'float' ? true : s.active[p] === 'model';
+    return p === 'float' ? !s.shut.model : s.active[p] === 'model' && !s.folded[p];
   });
 }
 
@@ -157,6 +175,6 @@ export function useModelPanelVisible(): boolean {
 export function useTexturesPanelVisible(): boolean {
   return useLayoutStore((s) => {
     const p = s.place.textures;
-    return p === 'float' ? true : s.active[p] === 'textures';
+    return p === 'float' ? !s.shut.textures : s.active[p] === 'textures' && !s.folded[p];
   });
 }

@@ -5,7 +5,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { lookParts, useLookStore } from '../../store/lookStore';
+import { lookOf, useLookStore } from '../../store/lookStore';
+import { useShallow } from 'zustand/react/shallow';
 import { CavityPass } from './CavityPass';
 import { layerClipPlanes } from './layerClip';
 import { useEffectiveView } from './useEffectiveView';
@@ -16,7 +17,8 @@ import { useEffectiveView } from './useEffectiveView';
  * contained: remove this component and nothing else changes.
  */
 export function PostEffects() {
-  const { ao, cavity } = lookParts(useLookStore((s) => s.look));
+  const ao = useLookStore((s) => lookOf(s).ao);
+  const cavity = useLookStore((s) => lookOf(s).cavity);
   const view = useEffectiveView();
   if (view !== 'preview' || (!ao && !cavity)) return null;
   return <Chain ao={ao} cavity={cavity} />;
@@ -24,7 +26,7 @@ export function PostEffects() {
 
 function Chain({ ao, cavity }: { ao: boolean; cavity: boolean }) {
   const { gl, scene, camera, size, invalidate } = useThree();
-  const look = useLookStore();
+  const look = useLookStore(useShallow(lookOf));
 
   const chain = useMemo(() => {
     // multisampled like the normal canvas: without it the fine bead lines alias into moiré

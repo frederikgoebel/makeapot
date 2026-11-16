@@ -16,6 +16,8 @@ function FloatingWindow({ id, z }: { id: PanelId; z: number }) {
   const setRect = useLayoutStore((s) => s.setRect);
   const setPlace = useLayoutStore((s) => s.setPlace);
   const raise = useLayoutStore((s) => s.raise);
+  const shut = useLayoutStore((s) => !!s.shut[id]);
+  const setShut = useLayoutStore((s) => s.setShut);
   const Content = PANEL_CONTENT[id];
 
   // keep the window reachable if the browser window got smaller
@@ -44,7 +46,7 @@ function FloatingWindow({ id, z }: { id: PanelId; z: number }) {
   return (
     <section
       className={styles.float}
-      style={{ left: x, top: y, width: rect.w, height: rect.h, zIndex: 40 + z }}
+      style={{ left: x, top: y, width: rect.w, height: shut ? 'auto' : rect.h, zIndex: 40 + z }}
       aria-label={PANEL_TITLES[id]}
       onPointerDown={() => raise(id)}
     >
@@ -55,7 +57,16 @@ function FloatingWindow({ id, z }: { id: PanelId; z: number }) {
           startPanelDrag(id, e, { x: e.clientX - x, y: e.clientY - y });
         }}
       >
-        <span>{PANEL_TITLES[id]}</span>
+        <button
+          type="button"
+          className={styles.floatFold}
+          aria-expanded={!shut}
+          title={shut ? 'Unfold' : 'Fold into the title bar'}
+          onClick={() => setShut(id, !shut)}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <span className={styles.chev}>{shut ? '▸' : '▾'}</span> {PANEL_TITLES[id]}
+        </button>
         <span className={styles.floatBtns}>
           <button
             type="button"
@@ -75,12 +86,16 @@ function FloatingWindow({ id, z }: { id: PanelId; z: number }) {
           </button>
         </span>
       </header>
-      <div className={styles.body}>
-        <ErrorBoundary label={PANEL_TITLES[id]}>
-          <Content />
-        </ErrorBoundary>
-      </div>
-      <div className={styles.corner} onPointerDown={resize} role="presentation" />
+      {!shut && (
+        <>
+          <div className={styles.body}>
+            <ErrorBoundary label={PANEL_TITLES[id]}>
+              <Content />
+            </ErrorBoundary>
+          </div>
+          <div className={styles.corner} onPointerDown={resize} role="presentation" />
+        </>
+      )}
     </section>
   );
 }

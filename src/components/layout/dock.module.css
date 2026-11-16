@@ -169,3 +169,77 @@
   pointer-events: none;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
+
+/* folding */
+.tabList {
+  flex: 1;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+.foldBtn {
+  flex: none;
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--dim);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.foldBtn:hover,
+.foldBtn:focus-visible {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.strip {
+  width: 32px;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+.strip .foldBtn {
+  margin: 0;
+}
+.stripTab {
+  writing-mode: vertical-rl;
+  padding: 10px 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--dim);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.left .stripTab {
+  transform: rotate(180deg);
+}
+.stripTab:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.stripTabOn {
+  color: var(--text);
+  font-weight: 600;
+}
+.floatFold {
+  all: unset;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+}
+.floatFold:hover,
+.floatFold:focus-visible {
+  color: var(--accent);
+}
+.chev {
+  width: 10px;
+  color: var(--dim);
+}

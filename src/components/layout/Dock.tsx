@@ -21,10 +21,57 @@ export function Dock({ side }: { side: DockSide }) {
   const width = useLayoutStore((s) => s.width[side]);
   const activate = useLayoutStore((s) => s.activate);
   const setWidth = useLayoutStore((s) => s.setWidth);
+  const folded = useLayoutStore((s) => s.folded[side]);
+  const setFolded = useLayoutStore((s) => s.setFolded);
   const grab = useRef(0);
 
   const ids = panelsIn(place, side);
   if (ids.length === 0 || !active) return null;
+
+  // folded: a thin strip at the edge with the tab names, any of them opens the dock again
+  if (folded)
+    return (
+      <aside
+        className={`${styles.dock} ${styles.strip} ${side === 'left' ? styles.left : styles.right}`}
+        aria-label={`${side} panel (folded)`}
+      >
+        <button
+          type="button"
+          className={styles.foldBtn}
+          title="Unfold the panel"
+          aria-label={`Unfold ${side} panel`}
+          onClick={() => setFolded(side, false)}
+        >
+          {side === 'left' ? '»' : '«'}
+        </button>
+        {ids.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className={`${styles.stripTab} ${id === active ? styles.stripTabOn : ''}`}
+            title={`Show ${PANEL_TITLES[id]}`}
+            onClick={() => {
+              activate(side, id);
+              setFolded(side, false);
+            }}
+          >
+            {PANEL_TITLES[id]}
+          </button>
+        ))}
+      </aside>
+    );
+
+  const foldBtn = (
+    <button
+      type="button"
+      className={styles.foldBtn}
+      title={`Fold the panel to the ${side}`}
+      aria-label={`Fold ${side} panel`}
+      onClick={() => setFolded(side, true)}
+    >
+      {side === 'left' ? '«' : '»'}
+    </button>
+  );
   const Content = PANEL_CONTENT[active];
 
   const resize = (e: PointerEvent<HTMLDivElement>) => {
@@ -56,24 +103,28 @@ export function Dock({ side }: { side: DockSide }) {
       style={{ width }}
       aria-label={`${side} panel`}
     >
-      <div className={styles.tabs} role="tablist">
-        {ids.map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={id === active}
-            className={id === active ? styles.tabOn : styles.tab}
-            title="Click to show. Drag to float it or move it to the other side."
-            onClick={() => activate(side, id)}
-            onPointerDown={(e) => {
-              grab.current = e.clientX - e.currentTarget.getBoundingClientRect().left;
-              startPanelDrag(id, e, { x: grab.current, y: 14 });
-            }}
-          >
-            {PANEL_TITLES[id]}
-          </button>
-        ))}
+      <div className={styles.tabs}>
+        {side === 'right' && foldBtn}
+        <div className={styles.tabList} role="tablist">
+          {ids.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={id === active}
+              className={id === active ? styles.tabOn : styles.tab}
+              title="Click to show. Drag to float it or move it to the other side."
+              onClick={() => activate(side, id)}
+              onPointerDown={(e) => {
+                grab.current = e.clientX - e.currentTarget.getBoundingClientRect().left;
+                startPanelDrag(id, e, { x: grab.current, y: 14 });
+              }}
+            >
+              {PANEL_TITLES[id]}
+            </button>
+          ))}
+        </div>
+        {side === 'left' && foldBtn}
       </div>
       <div className={styles.body} data-pane-body>
         <ErrorBoundary label={PANEL_TITLES[active]}>

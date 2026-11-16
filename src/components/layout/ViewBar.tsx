@@ -2,10 +2,10 @@ import { useMemo } from 'react';
 import { colorModesFor, legendFor, type Legend } from '../viewport/toolpathColors';
 import { TEXTURE_NAMES } from '../../domain/print';
 import { useSettingsStore } from '../../store/settingsStore';
-import { useLookStore, type Look } from '../../store/lookStore';
+import { lookOf, useLookStore, type Look, type LookSettings } from '../../store/lookStore';
 import { useSliceStore } from '../../store/sliceStore';
 import { useUiStore, type ColorMode, type ViewMode } from '../../store/uiStore';
-import { Segmented } from '../ui/controls';
+import { Segmented, Toggle } from '../ui/controls';
 import styles from './layout.module.css';
 
 const VIEWS = [
@@ -76,98 +76,183 @@ function LegendView({ legend, pauses }: { legend: Legend; pauses: boolean }) {
   );
 }
 
-/** Print preview: how the clay is shaded (each option can be removed on its own). */
+/** Print preview: how the clay is shaded. Presets of the same settings, in a card that folds. */
 function LookOptions() {
-  const look = useLookStore();
+  const store = useLookStore();
+  const v = lookOf(store);
+  const changed = !!store.changes[store.look] && Object.keys(store.changes[store.look]!).length > 0;
   const range = (
     label: string,
-    value: number,
+    key: keyof LookSettings,
     min: number,
     max: number,
     step: number,
     unit: string,
     title: string,
-    onChange: (v: number) => void,
+    disabled = false,
   ) => (
-    <label className={styles.aoRange} title={title}>
+    <label className={`${styles.aoRange} ${disabled ? styles.dimmed : ''}`} title={title}>
       <span>{label}</span>
       <input
         type="range"
         min={min}
         max={max}
         step={step}
-        value={value}
+        value={v[key] as number}
         aria-label={label}
-        onChange={(e) => onChange(Number(e.target.value))}
+        disabled={disabled}
+        onChange={(e) => store.change({ [key]: Number(e.target.value) })}
       />
       <span className={styles.aoValue}>
-        {value}
+        {v[key] as number}
         {unit}
       </span>
     </label>
   );
+  const toggle = (label: string, key: 'ao' | 'cavity' | 'matcap', title: string) => (
+    <div className={styles.lookToggle}>
+      <Toggle
+        label={label}
+        checked={v[key]}
+        title={title}
+        onChange={(on) => store.change({ [key]: on })}
+      />
+    </div>
+  );
   return (
     <>
-      <span
-        className={styles.optLabel}
-        title="How the print preview is shaded. Only changes the view, not the print or the G-code."
-      >
-        View settings
-      </span>
-      <div className={styles.lookSeg}>
-        <Segmented
-          label="Look"
-          value={look.look}
-          options={LOOKS}
-          onChange={(l: Look) => look.set({ look: l })}
-          titles={LOOK_HINTS}
-        />
+      <div className={styles.lookHead}>
+        <button
+          type="button"
+          className={styles.cardToggle}
+          aria-expanded={store.open}
+          onClick={() => store.set({ open: !store.open })}
+          title={`${store.open ? 'Hide' : 'Show'} how the print preview is shaded. Only changes the view, not the print or the G-code.`}
+        >
+          <span className={styles.chev}>{store.open ? '▾' : '▸'}</span>
+          <span className={styles.optLabel}>View settings</span>
+        </button>
+        {store.open && (
+          <button
+            type="button"
+            className={styles.lightReset}
+            title="Put this preset back to its starting values"
+            disabled={!changed}
+            onClick={store.reset}
+          >
+            Reset
+          </button>
+        )}
       </div>
-      {look.look === 'soft' && (
+      {store.open && (
         <>
+          <div className={styles.lookSeg}>
+            <Segmented
+              label="Look"
+              value={store.look}
+              options={LOOKS}
+              onChange={(l: Look) => store.set({ look: l })}
+              titles={LOOK_HINTS}
+            />
+          </div>
+          {toggle(
+            'Ambient occlusion',
+            'ao',
+            'Soft shading in creases and where the print stands. Uses more graphics power.',
+          )}
+          {v.ao && (
+            <>
+              {range(
+                'Strength',
+                'aoStrength',
+                0,
+                300,
+                1,
+                '%',
+                'How strongly the creases darken: up to 100 % the shading is blended in, above that it gets more contrast',
+              )}
+              {range(
+                'Radius',
+                'aoRadius',
+                1,
+                40,
+                1,
+                ' mm',
+                'How far around each point it looks for things that shade it: small = bead grooves, large = whole forms',
+              )}
+            </>
+          )}
+          {toggle('Cavity shading', 'cavity', 'Darker grooves, lighter bead ridges. Cheap.')}
+          {v.cavity && (
+            <>
+              {range(
+                'Strength',
+                'cavityStrength',
+                0,
+                300,
+                5,
+                '%',
+                'How much the grooves darken and the ridges lighten',
+              )}
+              {range(
+                'Width',
+                'cavityWidth',
+                0.5,
+                6,
+                0.5,
+                ' px',
+                'How far apart (on screen) the curvature is measured: small = fine lines in every groove, large = broader shading',
+              )}
+            </>
+          )}
+          {toggle(
+            'Matcap',
+            'matcap',
+            'Lit from a picture of a clay sphere, as in sculpting programs: the same from every side, no shadows. The lights below do nothing while it is on.',
+          )}
+          <div className={styles.lightHead}>
+            <span title="The main light casts the shadows and turns with the view">Light</span>
+          </div>
           {range(
-            'Strength',
-            look.aoStrength,
-            0,
-            300,
+            'Height',
+            'height',
+            3,
+            85,
             1,
-            '%',
-            'How strongly the creases darken: up to 100 % the shading is blended in, above that it gets more contrast',
-            (aoStrength) => look.set({ aoStrength }),
+            '°',
+            'How high the main light stands above the bed: low = long shadows that show every bead, high = even light from above',
+            v.matcap,
           )}
           {range(
-            'Radius',
-            look.aoRadius,
-            1,
-            40,
-            1,
-            ' mm',
-            'How far around each point it looks for things that shade it: small = bead grooves, large = whole forms',
-            (aoRadius) => look.set({ aoRadius }),
+            'Direction',
+            'dir',
+            -180,
+            180,
+            5,
+            '°',
+            'Where the main light comes from, seen from the camera: 0° = from behind you, ±90° = from the side, 180° = from behind the print (backlight). It turns with the view.',
+            v.matcap,
           )}
-        </>
-      )}
-      {look.look === 'relief' && (
-        <>
+          {range('Intensity', 'power', 0, 300, 5, '%', 'How bright the main light is', v.matcap)}
           {range(
-            'Strength',
-            look.cavityStrength,
+            'Ambient',
+            'ambient',
             0,
             300,
             5,
             '%',
-            'How much the grooves darken and the ridges lighten',
-            (cavityStrength) => look.set({ cavityStrength }),
+            'Light from all sides (sky, floor, room reflections): lower = darker shadows, higher = flatter',
+            v.matcap,
           )}
           {range(
-            'Width',
-            look.cavityWidth,
-            0.5,
-            6,
-            0.5,
-            ' px',
-            'How far apart (on screen) the curvature is measured: small = fine lines in every groove, large = broader shading',
-            (cavityWidth) => look.set({ cavityWidth }),
+            'Fill',
+            'fill',
+            0,
+            300,
+            5,
+            '%',
+            'The second light, from the other side: lightens the shadows of the main light',
+            v.matcap,
           )}
         </>
       )}
@@ -177,14 +262,15 @@ function LookOptions() {
 
 const LOOKS = [
   ['default', 'Default'],
-  ['soft', 'Soft Shadows'],
+  ['dramatic', 'Dramatic'],
   ['relief', 'Relief'],
   ['sculpt', 'Sculpt'],
 ] as const satisfies readonly (readonly [Look, string])[];
 
 const LOOK_HINTS: Record<Look, string> = {
   default: 'Studio lights and shadows',
-  soft: 'Studio lights plus ambient occlusion: soft shading in creases and where the print stands. Uses more graphics power.',
+  dramatic:
+    'Ambient occlusion with one strong light from the side and little other light: deep shadows in every groove.',
   relief: 'Studio lights plus cavity shading: darker grooves, lighter bead ridges.',
   sculpt:
     'Lit from a picture of a clay sphere, as in sculpting programs: the same from every side, no shadows.',
