@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three';
 import { buildBeadArrays, RING, type BeadArrays } from '../../core/beadArrays';
 
 export { RING };
-import type { ToolpathResult } from '../../core/types';
+import { type ToolpathResult } from '../../core/types';
 
 export interface BeadMesh {
   geometry: BufferGeometry;

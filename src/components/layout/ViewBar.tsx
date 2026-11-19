@@ -254,6 +254,19 @@ function LookOptions() {
             'The second light, from the other side: lightens the shadows of the main light',
             v.matcap,
           )}
+          <div className={styles.lightHead}>
+            <span title="Against moiré (wavy patterns in the fine bead lines). For every look.">
+              Quality
+            </span>
+          </div>
+          <div className={styles.lookToggle}>
+            <Toggle
+              label="Reduce moiré"
+              title="When the view stops moving, a few more frames are drawn, each moved by a fraction of a pixel, and averaged: a smoother picture without moiré. Costs a moment of graphics work after each change, nothing while you turn the view."
+              checked={store.refine}
+              onChange={(refine) => store.set({ refine })}
+            />
+          </div>
         </>
       )}
     </>

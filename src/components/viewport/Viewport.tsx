@@ -9,6 +9,7 @@ import { PostEffects } from './PostEffects';
 import { ModelMesh } from './ModelMesh';
 import { ShapeHandles } from './ShapeHandles';
 import { Toolpath } from './Toolpath';
+import { GlideStop } from './GlideStop';
 import { ViewCube, ViewCubeBridge } from './ViewCube';
 
 // -1 = "no action" for OrbitControls (typed as MOUSE/TOUCH only because three's types are narrow)
@@ -49,9 +50,12 @@ export function Viewport({ mesh }: { mesh: Float32Array | null }) {
         <OrbitControls
           makeDefault
           enableDamping
+          // a shorter glide after letting go (the default 0.05 glides for ~2 s)
+          dampingFactor={0.1}
           mouseButtons={painting ? PAINT_MOUSE : ORBIT_MOUSE}
           touches={painting ? PAINT_TOUCH : ORBIT_TOUCH}
         />
+        <GlideStop />
       </Canvas>
       <ViewCube />
     </>

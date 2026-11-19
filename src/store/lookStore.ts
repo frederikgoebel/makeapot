@@ -67,6 +67,8 @@ interface LookState {
   changes: Partial<Record<Look, Partial<LookSettings>>>;
   /** the view settings card is open */
   open: boolean;
+  /** quality (all looks): refine the picture when the view stands still (supersampling) */
+  refine: boolean;
   set: (patch: Partial<Omit<LookState, 'set'>>) => void;
   /** change a setting of the current preset */
   change: (patch: Partial<LookSettings>) => void;
@@ -88,6 +90,7 @@ export const useLookStore = create<LookState>()(
       look: 'default',
       changes: {},
       open: false,
+      refine: true,
       set: (patch) => set(patch),
       change: (patch) =>
         set((s) => ({ changes: { ...s.changes, [s.look]: { ...s.changes[s.look], ...patch } } })),
