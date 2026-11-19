@@ -53,7 +53,7 @@ export function BedRuler() {
   return (
     <group>
       <lineSegments geometry={geometry}>
-        <lineBasicMaterial color="#8a6a55" transparent opacity={0.8} />
+        <lineBasicMaterial color="#5b5b62" transparent opacity={0.8} />
       </lineSegments>
       {ticks.ax.map((v) => (
         <Html

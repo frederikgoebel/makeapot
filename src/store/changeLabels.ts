@@ -1,5 +1,5 @@
 import type { ShapeSection } from '../core/shape/shape';
-import { PATTERN_KINDS } from '../core/textures/noise';
+import { OFFSET_PATTERN_KINDS } from '../core/textures/noise';
 import type { PatternKind, TextureType } from '../core/types';
 import type { Change, Description, Doc } from '../domain/history';
 import { TEXTURE_NAMES } from '../domain/print';
@@ -54,7 +54,7 @@ function describePrint(key: string, c: Change): Description {
   };
 }
 
-const PATTERN_NAMES = Object.fromEntries(PATTERN_KINDS) as Record<PatternKind, string>;
+const PATTERN_NAMES = Object.fromEntries(OFFSET_PATTERN_KINDS) as Record<PatternKind, string>;
 
 function describeTexture(
   id: string,

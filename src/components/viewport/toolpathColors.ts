@@ -10,22 +10,43 @@ import type { ColorMode } from '../../store/uiStore';
 
 const c = (hex: string) => new Color(hex);
 
-const HEIGHT_LOW = c('#8a3f22');
-const HEIGHT_HIGH = c('#f3be92');
-const SPEED_SLOW = c('#e5594b');
-const SPEED_FAST = c('#5aa9e6');
-const WIDTH_THIN = c('#4a90d9');
-const WIDTH_WIDE = c('#e8604c');
-const THICK_THIN = c('#4a90d9');
-const THICK_THICK = c('#f0c23d');
-const FLOOR = c('#e0a63a');
-const WALL = c('#d2693f');
-const TOP = c('#ecdca0');
-const FILL = c('#7fa6c9');
-const TRAVEL = c('#7d7d7d');
-const OH_OK = c('#6dbf8c');
-const OH_WARN = c('#f2b73f');
-const OH_BAD = c('#e0473b');
+/*
+ * All colour modes are built on the app's slate blue (--accent #7896a6): the measured values run
+ * from a deep slate to a pale blue-white, so nothing but the overhang warning is red.
+ */
+const DEEP = '#3f5d6d';
+const PALE = '#dce8ee';
+const HEIGHT_LOW = c(DEEP);
+const HEIGHT_HIGH = c(PALE);
+const SPEED_SLOW = c(DEEP);
+const SPEED_FAST = c(PALE);
+const WIDTH_THIN = c(DEEP);
+const WIDTH_WIDE = c(PALE);
+const THICK_THIN = c(DEEP);
+const THICK_THICK = c(PALE);
+// features: the wall (most of the path) in the accent, the rest lighter or deeper
+const FLOOR = c('#45677a');
+const WALL = c('#7896a6');
+const TOP = c('#e6eef2');
+const FILL = c('#a9c2cf');
+const TRAVEL = c('#6b6b71');
+// overhang: blue while fine; from 60 % of the limit it blends towards a pastel red, and past the
+// limit it jumps to a saturated red (the limit is a threshold, so the step there is kept hard)
+const OH_OK = c('#7896a6');
+const OH_WARN = c('#d9a3a1');
+const OH_BAD = c('#e5484d');
+/** share of the limit where the blend starts */
+const OH_FROM = 0.6;
+
+/**
+ * With the weight above: wet clay low in the print carries all the clay above it, so it can lean
+ * out less. The allowed angle falls linearly from the full limit (nothing above) to
+ * (1 - LOAD_DROP) of it under LOAD_REF mm or more of clay.
+ */
+export const LOAD_REF = 150;
+export const LOAD_DROP = 0.4;
+export const overhangLimitAt = (limit: number, z: number, top: number, load: boolean): number =>
+  load ? limit * (1 - LOAD_DROP * Math.min(1, Math.max(0, top - z) / LOAD_REF)) : limit;
 
 /** Linear RGB colour for every point of the path (3 floats per point). */
 export function pointColors(
@@ -33,6 +54,8 @@ export function pointColors(
   mode: ColorMode,
   layerHeight: number,
   overhangLimit: number,
+  /** count the weight of the clay above (overhang mode) */
+  ohLoad = false,
 ): Float32Array {
   const n = res.count;
   const out = new Float32Array(n * 3);
@@ -79,8 +102,11 @@ export function pointColors(
         break;
       }
       case 'overhang': {
-        const r = res.overhang[i] / overhangLimit;
-        tmp.copy(r >= 1 ? OH_BAD : r >= 0.6 ? OH_WARN : OH_OK);
+        const r =
+          res.overhang[i] / overhangLimitAt(overhangLimit, res.xyz[3 * i + 2], zMax, ohLoad);
+        if (r >= 1) tmp.copy(OH_BAD);
+        else if (r <= OH_FROM) tmp.copy(OH_OK);
+        else tmp.lerpColors(OH_OK, OH_WARN, (r - OH_FROM) / (1 - OH_FROM));
         break;
       }
       case 'speed':
@@ -139,7 +165,12 @@ export type Legend =
 
 const hex = (col: Color) => `#${col.getHexString()}`;
 
-export function legendFor(res: ToolpathResult, mode: ColorMode, overhangLimit: number): Legend {
+export function legendFor(
+  res: ToolpathResult,
+  mode: ColorMode,
+  overhangLimit: number,
+  ohLoad = false,
+): Legend {
   const fmt = (v: number, d = 0) => v.toFixed(d);
   switch (mode) {
     case 'height':
@@ -167,11 +198,31 @@ export function legendFor(res: ToolpathResult, mode: ColorMode, overhangLimit: n
       };
     }
     case 'overhang':
+      if (ohLoad) {
+        const low = overhangLimitAt(overhangLimit, 0, res.stats.heightMm, true);
+        return {
+          kind: 'swatches',
+          items: [
+            { color: hex(OH_OK), label: 'well within the limit' },
+            {
+              color: `linear-gradient(90deg, ${hex(OH_OK)}, ${hex(OH_WARN)})`,
+              label: 'closer to the limit = redder',
+            },
+            {
+              color: hex(OH_BAD),
+              label: `over the limit: ${fmt(overhangLimit)}° at the top, ${fmt(low)}° at the bottom`,
+            },
+          ],
+        };
+      }
       return {
         kind: 'swatches',
         items: [
-          { color: hex(OH_OK), label: `under ${fmt(overhangLimit * 0.6)}°` },
-          { color: hex(OH_WARN), label: `${fmt(overhangLimit * 0.6)}–${fmt(overhangLimit)}°` },
+          { color: hex(OH_OK), label: `under ${fmt(overhangLimit * OH_FROM)}°` },
+          {
+            color: `linear-gradient(90deg, ${hex(OH_OK)}, ${hex(OH_WARN)})`,
+            label: `${fmt(overhangLimit * OH_FROM)}–${fmt(overhangLimit)}° (closer to the limit = redder)`,
+          },
           { color: hex(OH_BAD), label: `over ${fmt(overhangLimit)}°` },
         ],
       };

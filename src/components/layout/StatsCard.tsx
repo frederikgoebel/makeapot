@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { FEATURE_TRAVEL, type ToolpathResult } from '../../core/types';
 import { isBlockingWarning } from '../../core/toolpath/verify';
 import { useActiveProfile } from '../../hooks/useProfiles';
 import { useSliceStore } from '../../store/sliceStore';
@@ -22,13 +23,93 @@ const fmtTime = (s: number) => {
 };
 const fmtWeight = (g: number) => (g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`);
 
-interface Props {
-  /** widest radius of the print-size mesh, mm */
-  meshRadius: number;
+/** A footprint: its diameter when it is round, else its width and depth (axis-aligned). */
+interface Extent {
+  round: boolean;
+  w: number;
+  d: number;
 }
 
-export function StatsCard({ meshRadius }: Props) {
+function extentOf(xs: number[], ys: number[]): Extent | null {
+  if (xs.length < 3) return null;
+  const x0 = Math.min(...xs),
+    x1 = Math.max(...xs),
+    y0 = Math.min(...ys),
+    y1 = Math.max(...ys);
+  const w = x1 - x0,
+    d = y1 - y0;
+  const cx = (x0 + x1) / 2,
+    cy = (y0 + y1) / 2;
+  // round: about as wide as deep, and the outline about the same distance from the middle all around
+  let rMin = Infinity,
+    rMax = 0;
+  for (let i = 0; i < xs.length; i++) {
+    const r = Math.hypot(xs[i] - cx, ys[i] - cy);
+    rMax = Math.max(rMax, r);
+    rMin = Math.min(rMin, r);
+  }
+  const square = Math.abs(w - d) <= 0.04 * Math.max(w, d);
+  // the outline only: compare the outermost points of each direction, not the inner floor lines
+  const round = square && rMax > 0 && outerRoundness(xs, ys, cx, cy) < 0.06;
+  return { round, w, d };
+}
+
+/** How much the outer outline's distance from the middle varies around (0 = a circle). */
+function outerRoundness(xs: number[], ys: number[], cx: number, cy: number): number {
+  const SECTORS = 72;
+  const outer = new Array<number>(SECTORS).fill(0);
+  for (let i = 0; i < xs.length; i++) {
+    const dx = xs[i] - cx,
+      dy = ys[i] - cy;
+    const k = Math.floor(((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI)) * SECTORS) % SECTORS;
+    outer[k] = Math.max(outer[k], Math.hypot(dx, dy));
+  }
+  const filled = outer.filter((r) => r > 0);
+  if (filled.length < SECTORS / 2) return 1;
+  const max = Math.max(...filled);
+  return (max - Math.min(...filled)) / max;
+}
+
+/** The printed footprint of the first layer and of the whole print (wet, from the path). */
+function footprint(r: ToolpathResult, layerHeight: number) {
+  const bx: number[] = [],
+    by: number[] = [],
+    mx: number[] = [],
+    my: number[] = [];
+  let zMin = Infinity;
+  for (let i = 0; i < r.count; i++)
+    if (r.feature[i] !== FEATURE_TRAVEL) zMin = Math.min(zMin, r.xyz[3 * i + 2]);
+  // every few points is plenty for a size in whole millimetres
+  const step = Math.max(1, Math.floor(r.count / 60000));
+  for (let i = 0; i < r.count; i += step) {
+    if (r.feature[i] === FEATURE_TRAVEL) continue;
+    const x = r.xyz[3 * i],
+      y = r.xyz[3 * i + 1];
+    mx.push(x);
+    my.push(y);
+    if (r.xyz[3 * i + 2] <= zMin + layerHeight * 0.5) {
+      bx.push(x);
+      by.push(y);
+    }
+  }
+  const base = extentOf(bx, by);
+  const max = extentOf(mx, my);
+  return base && max ? { base, max } : null;
+}
+
+/** "Ø180 mm" for round footprints, "180 × 150 mm" otherwise (scaled by k, e.g. the shrinkage). */
+function sizeText(e: Extent, k: number): string {
+  const w = e.w * k,
+    d = e.d * k;
+  return e.round ? `Ø${((w + d) / 2).toFixed(0)}` : `${w.toFixed(0)} × ${d.toFixed(0)}`;
+}
+
+export function StatsCard() {
   const { status, result, usedSettings, error } = useSliceStore();
+  const fp = useMemo(
+    () => (result && usedSettings ? footprint(result, usedSettings.layerHeight) : null),
+    [result, usedSettings],
+  );
   const clay = useActiveProfile('clay');
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const toggle = () =>
@@ -53,10 +134,13 @@ export function StatsCard({ meshRadius }: Props) {
 
   const st = result.stats;
   const shrink = 1 - clay.shrinkagePct / 100;
-  const dia = meshRadius * 2;
   const rows: [string, string][] = [
-    ['Printed size', `Ø${dia.toFixed(0)} × ${st.heightMm.toFixed(0)} mm (wet)`],
-    ['After firing', `Ø${(dia * shrink).toFixed(0)} × ${(st.heightMm * shrink).toFixed(0)} mm`],
+    ['Base (wet)', fp ? `${sizeText(fp.base, 1)} mm` : '–'],
+    ['Max size (wet)', fp ? `${sizeText(fp.max, 1)} × ${st.heightMm.toFixed(0)} mm` : '–'],
+    [
+      'After firing',
+      fp ? `${sizeText(fp.max, shrink)} × ${(st.heightMm * shrink).toFixed(0)} mm` : '–',
+    ],
     ['Layers', `${st.layers} (${result.count.toLocaleString()} points)`],
     ['Path length', `${(st.lengthMm / 1000).toFixed(1)} m`],
     [

@@ -97,10 +97,15 @@ describe('floor on a concave shape', () => {
 });
 
 describe('inset floor leaves no gap', () => {
-  const cover = (mesh: Float32Array, inside: (x: number, y: number) => boolean, label: string) => {
+  const cover = (
+    mesh: Float32Array,
+    inside: (x: number, y: number) => boolean,
+    label: string,
+    floorPattern: SliceSettings['floorPattern'] = 'insets',
+  ) => {
     const s = testSettings({
       floorLayers: 2,
-      floorPattern: 'insets',
+      floorPattern,
       floorSpacingPct: 100,
       segLen: 0.5,
     });
@@ -138,6 +143,15 @@ describe('inset floor leaves no gap', () => {
       (x, y) => Math.hypot(x, y) < 24,
       'disc',
     );
+  });
+  it('spiral: fills a disc out to the wall (no line missing on the outside)', () => {
+    for (const z of [0, 1])
+      cover(
+        lathe(() => 26 + z * 0.3, 20, 10, 128),
+        (x, y) => Math.hypot(x, y) < 25,
+        `spiral disc ${z}`,
+        'spiral',
+      );
   });
   it('fills the middle of the plus shape', () => {
     cover(

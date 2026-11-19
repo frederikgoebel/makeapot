@@ -5,15 +5,15 @@
   white-space: nowrap;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
-  color: #b59a84;
+  color: #7d7d84;
   text-shadow:
-    0 0 3px #161311,
-    0 0 3px #161311;
+    0 0 3px #1b1b1d,
+    0 0 3px #1b1b1d;
 }
 .rulerAxis {
   font-size: 11px;
   font-weight: 600;
-  color: #d3b9a1;
+  color: #d6d6da;
 }
 .readout {
   pointer-events: none;
@@ -24,9 +24,9 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: #fff;
-  background: rgba(22, 19, 17, 0.88);
-  border: 1px solid #ff8a4c;
-  border-radius: 6px;
+  background: rgba(13, 13, 14, 0.9);
+  border: 1px solid #7896a6;
+  border-radius: 999px;
 }
 
 .cubeWrap {
@@ -57,12 +57,10 @@
   justify-content: center;
   box-sizing: border-box;
   padding: 0;
-  border: 1px solid #7a6048;
-  background: #d9c7b0;
-  color: #2a1f18;
-  font:
-    600 11px/1 system-ui,
-    sans-serif;
+  border: 1px solid #0d0d0e;
+  background: #2a2a2d;
+  color: #e6e6e8;
+  font: 600 11px/1 var(--font);
   cursor: pointer;
   pointer-events: auto;
   backface-visibility: hidden;
@@ -83,15 +81,15 @@
 }
 .hotLine {
   fill: none;
-  stroke: rgb(232 116 42 / 0.85);
+  stroke: rgb(120 150 166 / 0.9);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .hotFace {
-  fill: rgb(232 116 42 / 0.42);
+  fill: rgb(120 150 166 / 0.35);
   stroke: none;
 }
 .hotDot {
-  fill: rgb(232 116 42 / 0.85);
+  fill: rgb(120 150 166 / 0.9);
 }

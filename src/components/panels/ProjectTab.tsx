@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   deleteStoredProject,
   downloadAllProjects,
@@ -6,6 +6,7 @@ import {
   duplicateStoredProject,
   newProject,
   openStoredProject,
+  renameStoredProject,
   uploadProjects,
 } from '../../actions/projectManager';
 import { validIcon } from '../../domain/projectIcon';
@@ -93,6 +94,7 @@ export function ProjectTab() {
   const library = useProjectStore((s) => s.library);
   const persisted = useProjectStore((s) => s.persisted === true);
   const uploadId = useId();
+  const [renaming, setRenaming] = useState<string | null>(null);
 
   const askDelete = async (p: ProjectMeta) => {
     const ok = await confirmDialog({
@@ -187,10 +189,34 @@ export function ProjectTab() {
             >
               <ProjectIcon icon={p.icon} />
               <div className={styles.projectText}>
-                <div className={styles.projectName}>
-                  {p.name}
-                  {current && <em> (open)</em>}
-                </div>
+                {renaming === p.id ? (
+                  <input
+                    className={styles.renameInput}
+                    aria-label={`New name for ${p.name}`}
+                    defaultValue={p.name}
+                    autoFocus
+                    onFocus={(e) => e.currentTarget.select()}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                      if (e.key === 'Escape') {
+                        e.currentTarget.value = p.name;
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    onBlur={(e) => {
+                      const v = e.currentTarget.value;
+                      setRenaming(null);
+                      void renameStoredProject(p.id, v);
+                    }}
+                  />
+                ) : (
+                  <div className={styles.projectName}>
+                    {p.name}
+                    {current && <em> (open)</em>}
+                  </div>
+                )}
                 <div className={styles.projectMeta}>
                   {when(p.updatedAt)} · {kb(p.size)}
                 </div>
@@ -198,6 +224,11 @@ export function ProjectTab() {
               <MenuButton
                 label={`More actions for ${p.name}`}
                 items={[
+                  {
+                    label: 'Rename',
+                    title: 'Give this project a new name',
+                    onSelect: () => setRenaming(p.id),
+                  },
                   {
                     label: 'Duplicate',
                     title: 'Make a copy of this project under a new name',
@@ -209,9 +240,9 @@ export function ProjectTab() {
                     onSelect: () => void downloadStoredProject(p.id),
                   },
                   {
-                    label: 'Download preview model…',
+                    label: 'Download 3D model…',
                     title:
-                      'Slice this project and save the printed clay beads (what the print preview shows) as a 3D model: STL, OBJ or GLB',
+                      'Save the printed clay beads (what the print preview shows), the toolpath as curves, or the base model (the original STL or your design) as a 3D file',
                     onSelect: () => useExportStore.getState().open(p.id),
                   },
                   { label: 'Delete', danger: true, onSelect: () => void askDelete(p) },

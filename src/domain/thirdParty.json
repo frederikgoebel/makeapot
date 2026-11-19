@@ -4,9 +4,19 @@
     "BSD-3-Clause": "https://spdx.org/licenses/BSD-3-Clause.html",
     "BSL-1.0": "https://spdx.org/licenses/BSL-1.0.html",
     "ISC": "https://spdx.org/licenses/ISC.html",
-    "MIT": "https://spdx.org/licenses/MIT.html"
+    "MIT": "https://spdx.org/licenses/MIT.html",
+    "OFL-1.1": "https://spdx.org/licenses/OFL-1.1.html"
   },
   "packages": [
+    {
+      "name": "@fontsource-variable/dm-sans",
+      "version": "5.3.0",
+      "license": "OFL-1.1",
+      "url": "https://github.com/fontsource/font-files",
+      "author": "Google Inc.",
+      "direct": true,
+      "hasText": true
+    },
     {
       "name": "@react-three/drei",
       "version": "10.7.9",

@@ -7,10 +7,13 @@ export function Modal({
   title,
   onClose,
   children,
+  large = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** a wider dialog with larger text (for reading, like About) */
+  large?: boolean;
 }) {
   const titleId = useId();
   useEffect(() => {
@@ -23,7 +26,12 @@ export function Modal({
       className={styles.backdrop}
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div
+        className={`${styles.dialog} ${large ? styles.large : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <header className={styles.head}>
           <h2 id={titleId}>{title}</h2>
           <button type="button" className={styles.close} aria-label="Close" onClick={onClose}>

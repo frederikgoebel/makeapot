@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { slicePreviewProject } from '../../actions/projectManager';
+import { projectModel, slicePreviewProject } from '../../actions/projectManager';
 import { safeName, saveBlob } from '../../actions/files';
 import { curvesFileSize, curvesGlb, curvesObj, toolpathCurves } from '../../core/export/curves';
 import {
@@ -11,6 +11,7 @@ import {
   type ExportOptions,
 } from '../../core/export/previewExport';
 import { mesh3dmSize, write3dm } from '../../core/export/rhino';
+import { writeStl } from '../../core/io/stl';
 import type { SliceSettings, ToolpathResult } from '../../core/types';
 import { useExportStore } from '../../store/exportStore';
 import { Modal } from '../ui/Modal';
@@ -18,12 +19,13 @@ import { Slider } from '../ui/Slider';
 import { Button, Segmented, Toggle } from '../ui/controls';
 import styles from './history.module.css';
 
-type Content = 'mesh' | 'curves';
+type Content = 'mesh' | 'curves' | 'base';
 type Format = 'stl' | 'obj' | 'glb' | '3dm';
 
 const CONTENTS = [
-  ['mesh', 'Mesh (printed beads)'],
-  ['curves', 'Curves (toolpath)'],
+  ['mesh', 'Printed beads'],
+  ['curves', 'Toolpath curves'],
+  ['base', 'Base model'],
 ] as const satisfies readonly (readonly [Content, string])[];
 const FORMATS = [
   ['stl', 'STL'],
@@ -47,6 +49,12 @@ const NOTE: Record<Content, Record<Format, string>> = {
     '3dm':
       'Rhino file for Grasshopper: polylines (mm, Z up), one per print layer, on the sub-layers Toolpath::Floor / Wall / Top / Infill, each part one group, with the print layer as user text; blobs as points in the group and layer “Blobs” with their dwell time and volume.',
   },
+  base: {
+    stl: 'The model without textures, as an STL (mm).',
+    obj: '',
+    glb: '',
+    '3dm': '',
+  },
 };
 const MIME: Record<Format, string> = {
   stl: 'model/stl',
@@ -61,8 +69,13 @@ const count = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toFixed(2)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : `${n}`;
 
 type Sliced = { result: ToolpathResult; settings: SliceSettings; name: string };
+type Base = Awaited<ReturnType<typeof projectModel>>;
 
-/** Options for "Download preview model": mesh or curves, detail, blobs, file type, size. */
+/**
+ * "Download 3D model": the printed beads (as the print preview shows them) or the toolpath as
+ * curves, with detail, blobs, file type and size; or the base model (the original STL or the
+ * drawn shape, optionally as placed for printing).
+ */
 export function ExportDialog() {
   const id = useExportStore((s) => s.projectId);
   const close = useExportStore((s) => s.close);
@@ -79,9 +92,15 @@ function ExportDialogBody({ id, close }: { id: string; close: () => void }) {
   const [detail, setDetail] = useState(3);
   const [blobsOn, setBlobsOn] = useState(true);
   const [blobsAs, setBlobsAs] = useState<'spheres' | 'points'>('spheres');
+  const [base, setBase] = useState<Base | null>(null);
+  const [placed, setPlaced] = useState(false);
 
   useEffect(() => {
     let live = true;
+    projectModel(id).then(
+      (b) => live && setBase(b),
+      () => undefined,
+    );
     slicePreviewProject(id).then(
       (s) => live && setSliced(s),
       (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
@@ -92,6 +111,7 @@ function ExportDialogBody({ id, close }: { id: string; close: () => void }) {
   }, [id]);
 
   const curvesMode = content === 'curves';
+  const baseMode = content === 'base';
   const hasBlobs = !!sliced && sliced.result.dwell.some((d) => d > 0);
   const blobs = blobsOn && hasBlobs;
   // STL has no points: blobs are spheres there
@@ -134,9 +154,28 @@ function ExportDialogBody({ id, close }: { id: string; close: () => void }) {
       format === '3dm' ? mesh3dmSize(geo, blobs, blobShape) : exportSize(geo, meshOpts(format));
     estimate = `≈ ${size(bytes)} · ${count(tris)} triangles`;
   }
-  const ready = !!sliced && (curvesMode ? !!curves && format !== 'stl' : !!geo);
+  if (baseMode && base)
+    estimate = `≈ ${size(84 + (base.raw.length / 9) * 50)} · ${count(base.raw.length / 9)} triangles`;
+  const ready = baseMode ? !!base : !!sliced && (curvesMode ? !!curves && format !== 'stl' : !!geo);
+
+  // what is downloaded, shown under the Content switch
+  const description = baseMode
+    ? base?.drawn
+      ? `The shape of “${base.name}” as you designed it, without textures.`
+      : `The STL of “${base?.name ?? '…'}” as you loaded it, without textures.`
+    : curvesMode
+      ? `The toolpath of “${sliced?.name ?? '…'}” as curves and points, e.g. for Rhino / Grasshopper.`
+      : `The printed clay beads of “${sliced?.name ?? '…'}”, as the print preview shows them.`;
 
   const download = async () => {
+    if (baseMode) {
+      if (!base) return;
+      const tris = placed ? base.placed : base.raw;
+      const suffix = placed ? 'placed' : base.drawn ? 'design' : 'model';
+      saveBlob(writeStl(tris), `${safeName(base.name)}-${suffix}.stl`, MIME.stl);
+      close();
+      return;
+    }
     if (!sliced || !ready) return;
     const name = safeName(sliced.name);
     const suffix = curvesMode ? 'toolpath' : 'preview';
@@ -165,15 +204,33 @@ function ExportDialogBody({ id, close }: { id: string; close: () => void }) {
   };
 
   return (
-    <Modal title="Download preview model" onClose={close}>
-      <p className={styles.note}>
-        {curvesMode
-          ? `The toolpath of “${sliced?.name ?? '…'}” as curves and points, e.g. for Rhino / Grasshopper.`
-          : `The printed clay beads of “${sliced?.name ?? '…'}”, as the print preview shows them.`}
-      </p>
-      {error && <p className={styles.note}>Could not export: {error}</p>}
-      {!sliced && !error && <p className={styles.note}>Slicing…</p>}
-      {sliced && (
+    <Modal title="Download 3D model" onClose={close}>
+      {error && !baseMode && <p className={styles.note}>Could not export: {error}</p>}
+      {!sliced && !error && !baseMode && <p className={styles.note}>Slicing…</p>}
+      {baseMode && (
+        <div className={styles.exportForm}>
+          <span className={styles.exportLabel}>Content</span>
+          <Segmented label="Content" value={content} options={CONTENTS} onChange={setContent} />
+          <p className={styles.exportDetail}>{description}</p>
+          <Toggle
+            label="As placed for printing"
+            title="With the scale and rotation from the model panel and the shrinkage compensation, standing on the bed: exactly what is sliced. Off: the coordinates as loaded."
+            checked={placed}
+            onChange={setPlaced}
+          />
+          <span className={styles.exportLabel}>File type</span>
+          <Segmented
+            label="File type"
+            value="stl"
+            options={FORMATS}
+            disabled={(v) => v !== 'stl'}
+            onChange={() => undefined}
+          />
+          <p className={styles.exportDetail}>{NOTE.base.stl}</p>
+          {estimate && <p className={styles.exportSize}>{estimate}</p>}
+        </div>
+      )}
+      {sliced && !baseMode && (
         <div className={styles.exportForm}>
           <span className={styles.exportLabel}>Content</span>
           <Segmented
@@ -185,6 +242,7 @@ function ExportDialogBody({ id, close }: { id: string; close: () => void }) {
               if (c === 'curves' && format === 'stl') setFormat('3dm');
             }}
           />
+          <p className={styles.exportDetail}>{description}</p>
           {!curvesMode && (
             <>
               <Slider

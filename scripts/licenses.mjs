@@ -103,7 +103,7 @@ writeFileSync(
 const sep = '\n\n' + '='.repeat(78) + '\n\n';
 writeFileSync(
   join(root, 'public/third-party-licenses.txt'),
-  `Clay Slicer - third-party software\n\nThis app includes the following open-source libraries. Their licence texts and\ncopyright notices follow.${sep}` +
+  `Makeapot - third-party software\n\nThis app includes the following open-source libraries. Their licence texts and\ncopyright notices follow.${sep}` +
     list
       .map(
         (l) =>

@@ -285,11 +285,7 @@ export function ViewBar() {
   const paintId = useUiStore((s) => s.paint.textureId);
   const painting = paintId !== null;
   const ui = useUiStore();
-  const placing = useSettingsStore(
-    (s) =>
-      paintId !== null &&
-      (ui.paint.placeImage || s.textures.find((t) => t.id === paintId)?.type === 'decal'),
-  );
+  const placing = paintId !== null && (ui.paint.placeImage || ui.paint.placeDecal);
   const result = useSliceStore((s) => s.result);
   const selTex = useSettingsStore((s) => s.textures.find((t) => t.id === ui.selectedTex));
   // while a mask is painted: the print preview (updating live) or the model with the mask on it;
@@ -306,13 +302,16 @@ export function ViewBar() {
 
   return (
     <div className={styles.viewbar}>
-      <Segmented
-        label="View"
-        value={view}
-        options={VIEWS}
-        onChange={ui.setView}
-        disabled={(v) => (locked && v === 'layers') || (!result && v !== 'model')}
-      />
+      <div className={styles.viewTabs}>
+        <Segmented
+          variant="tabs"
+          label="View"
+          value={view}
+          options={VIEWS}
+          onChange={ui.setView}
+          disabled={(v) => (locked && v === 'layers') || (!result && v !== 'model')}
+        />
+      </div>
       <div className={styles.viewOpts}>
         {view === 'layers' && result && (
           <>
@@ -337,8 +336,16 @@ export function ViewBar() {
               checked={ui.showBeads}
               onChange={ui.setShowBeads}
             />
+            {mode === 'overhang' && (
+              <Check
+                label="Count the weight above"
+                title="Wet clay low in the print carries all the clay above it, so it can lean out less. On: the allowed angle shrinks with the height of clay above each point, from the full limit at the top to 60 % of it under 150 mm or more of clay. Off: the same limit everywhere."
+                checked={ui.ohLoad}
+                onChange={ui.setOhLoad}
+              />
+            )}
             <LegendView
-              legend={legendFor(result, mode, overhangLimit)}
+              legend={legendFor(result, mode, overhangLimit, ui.ohLoad)}
               pauses={mode === 'feature' && result.dwell.some((d) => d > 0)}
             />
           </>
@@ -348,7 +355,7 @@ export function ViewBar() {
           <>
             <Check
               label="Show masks"
-              title="Tint the model where the textures' masks (painted and pattern) apply. Click a texture card to see its mask in orange."
+              title="Tint the model where the textures' masks (painted and pattern) apply. Click a texture card to see its mask in red."
               checked={ui.showMasks}
               onChange={ui.setShowMasks}
             />
@@ -356,7 +363,7 @@ export function ViewBar() {
               <span className={styles.inline}>
                 <span className={styles.swatch} style={{ background: 'var(--paint)' }} /> other
                 textures
-                <span className={styles.swatch} style={{ background: '#ff8a4c' }} />
+                <span className={styles.swatch} style={{ background: 'var(--accent)' }} />
                 {selTex ? TEXTURE_NAMES[selTex.type] : 'click a texture'}
               </span>
             )}

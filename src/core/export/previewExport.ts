@@ -228,7 +228,7 @@ function toStl(g: ExportGeometry, opts: ExportOptions): Uint8Array {
   const tris = meshes.reduce((s, m) => s + m.idx.length / 3, 0);
   const buf = new ArrayBuffer(84 + tris * 50);
   const dv = new DataView(buf);
-  const head = 'clay slicer: printed bead preview';
+  const head = 'Makeapot: printed bead preview';
   for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i));
   dv.setUint32(80, tris, true);
   let o = 84;
@@ -264,7 +264,7 @@ function toStl(g: ExportGeometry, opts: ExportOptions): Uint8Array {
 }
 
 function toObj(g: ExportGeometry, opts: ExportOptions): string {
-  const out: string[] = ['# clay slicer: printed bead preview (mm, Z up)'];
+  const out: string[] = ['# Makeapot: printed bead preview (mm, Z up)'];
   const f = (v: number) => (Math.round(v * 1000) / 1000).toString();
   let base = 1;
   const mesh = (name: string, pos: Float32Array, idx: Uint32Array) => {

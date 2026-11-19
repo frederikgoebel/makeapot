@@ -10,6 +10,7 @@ export function ModelPanel() {
   const drawn = useModelStore((s) => s.source === 'design');
   const print = useSettingsStore((s) => s.print);
   const setPrint = useSettingsStore((s) => s.setPrint);
+  const setScale = useSettingsStore((s) => s.setScale);
   const solid = print.mode === 'normal';
   return (
     <Section title="Model" defaultOpen>
@@ -21,7 +22,13 @@ export function ModelPanel() {
         step={1}
         unit="%"
         hint="Fired (final) size relative to the STL. Shrinkage compensation is added on top."
-        onChange={(scalePct) => setPrint({ scalePct })}
+        onChange={setScale}
+      />
+      <Toggle
+        label="Scale textures with the model"
+        title="Changing the scale also scales the textures: their depth, wavelength, feature sizes, and where and how big decals and pictures are, so the model keeps its look. Off: textures keep their sizes in mm."
+        checked={print.scaleTextures}
+        onChange={(scaleTextures) => setPrint({ scaleTextures })}
       />
       {!drawn && (
         <>

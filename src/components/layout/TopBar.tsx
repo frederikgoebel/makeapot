@@ -24,7 +24,7 @@ export function TopBar() {
     <header className={styles.top}>
       <div className={styles.brand}>
         <Logo />
-        <span className={styles.brandText}>Clay Slicer</span>
+        <span className={styles.brandText}>Makeapot</span>
       </div>
       <div className={styles.projectTitle}>
         <input
@@ -70,10 +70,24 @@ export function TopBar() {
           aria-label="Download G-code"
         >
           <span className={styles.lbl}>Download</span>G-code
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+            className={styles.dlIcon}
+          >
+            <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />
+          </svg>
         </Button>
         <Button
           onClick={() => setShowAbout(true)}
-          title="About Clay Slicer, contact and the open-source licences"
+          title="About Makeapot, contact and the open-source licences"
         >
           About
         </Button>

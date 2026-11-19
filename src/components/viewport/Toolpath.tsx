@@ -44,8 +44,9 @@ function buildLines(
   mode: ColorMode,
   layerHeight: number,
   overhangLimit: number,
+  ohLoad: boolean,
 ): { object: LineSegments2; material: LineMaterial } {
-  const colors = pointColors(res, mode, layerHeight, overhangLimit);
+  const colors = pointColors(res, mode, layerHeight, overhangLimit, ohLoad);
   const segments = res.count - 1;
   const pos = new Float32Array(segments * 6);
   const col = new Float32Array(segments * 6);
@@ -79,6 +80,7 @@ export function Toolpath() {
   const layer = useUiStore((s) => s.layer);
   useLayerFromClip();
   const showBeads = useUiStore((s) => s.showBeads);
+  const ohLoad = useUiStore((s) => s.ohLoad);
 
   const mode = useMemo(
     () => (result && colorModesFor(result).includes(picked) ? picked : 'height'),
@@ -90,16 +92,16 @@ export function Toolpath() {
   // only built while the layer view shows them (the clay preview has its own mesh)
   const shown = view === 'layers';
   const lines = useMemo(
-    () => (result && shown ? buildLines(result, mode, layerHeight, overhangLimit) : null),
-    [result, shown, mode, layerHeight, overhangLimit],
+    () => (result && shown ? buildLines(result, mode, layerHeight, overhangLimit, ohLoad) : null),
+    [result, shown, mode, layerHeight, overhangLimit, ohLoad],
   );
 
   // real bead size: the same colours on swept bead geometry (unlit)
   const beads = useMemo(() => {
     if (!result || !showBeads || view !== 'layers') return null;
-    const colors = pointColors(result, mode, layerHeight, overhangLimit);
+    const colors = pointColors(result, mode, layerHeight, overhangLimit, ohLoad);
     return buildBeadMesh(result, layerHeight, 0.2, colors);
-  }, [result, showBeads, view, mode, layerHeight, overhangLimit]);
+  }, [result, showBeads, view, mode, layerHeight, overhangLimit, ohLoad]);
   const beadMaterial = useMemo(
     () => clipByLayerFrom(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide })),
     [],
@@ -127,7 +129,7 @@ export function Toolpath() {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute(pos, 3));
     const material = new PointsMaterial({
-      color: '#4fd8ff',
+      color: '#e8b24a',
       size: 7,
       sizeAttenuation: false,
       map: dotTexture(),

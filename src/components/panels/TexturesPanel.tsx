@@ -14,7 +14,7 @@ import {
 } from '../../domain/print';
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { loadDecalImage, maskImageKey } from '../../actions/decalActions';
-import { DEFAULT_PATTERN, PATTERN_KINDS } from '../../core/textures/noise';
+import { DEFAULT_PATTERN, OFFSET_PATTERN_KINDS, PATTERN_KINDS } from '../../core/textures/noise';
 import type { MaskPattern, PatternKind } from '../../core/types';
 import { useImageStore } from '../../store/imageStore';
 import { useMaskStore } from '../../store/maskStore';
@@ -153,7 +153,7 @@ function PatternTools({ tex, which = 'mask' }: { tex: TextureLayer; which?: 'mas
           }
         >
           {!own && <option value="none">None</option>}
-          {PATTERN_KINDS.map(([k, name]) => (
+          {(own ? OFFSET_PATTERN_KINDS : PATTERN_KINDS).map(([k, name]) => (
             <option key={k} value={k}>
               {name}
             </option>
@@ -248,7 +248,7 @@ function PatternTools({ tex, which = 'mask' }: { tex: TextureLayer; which?: 'mas
           />
         </>
       )}
-      {p && p.kind !== 'image' && p.kind !== 'curvature' && (
+      {p && p.kind !== 'image' && p.kind !== 'curvature' && p.kind !== 'everywhere' && (
         <>
           {p.kind !== 'gradient' && (
             <Slider
@@ -400,7 +400,10 @@ function IconButton({
 function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
   const patch = useSettingsStore((s) => s.patchTexture);
   const remove = useSettingsStore((s) => s.removeTexture);
-  const painting = useUiStore((s) => s.paint.textureId === tex.id && !s.paint.placeImage);
+  const painting = useUiStore(
+    (s) => s.paint.textureId === tex.id && !s.paint.placeImage && !s.paint.placeDecal,
+  );
+  const placingDecal = useUiStore((s) => s.paint.textureId === tex.id && s.paint.placeDecal);
   const setPaintTexture = useUiStore((s) => s.setPaintTexture);
   const hasMask = useMaskStore((s) => Boolean(s.masks[tex.id]));
   const clearMask = useMaskStore((s) => s.clear);
@@ -597,19 +600,19 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
               />
               <div className={styles.maskRow}>
                 <span className={styles.hint}>
-                  {painting ? 'Point at the model, click to place' : 'Or place it by clicking'}
+                  {placingDecal ? 'Point at the model, click to place' : 'Or place it by clicking'}
                 </span>
                 <Button
                   small
-                  variant={painting ? 'primary' : 'default'}
+                  variant={placingDecal ? 'primary' : 'default'}
                   title={
-                    painting
+                    placingDecal
                       ? 'Leave placing; the picture stays where it was'
                       : 'The picture follows the pointer over the model; a click places it'
                   }
-                  onClick={() => (painting ? cancelPlacing() : startPlacing(tex.id, false))}
+                  onClick={() => (placingDecal ? cancelPlacing() : startPlacing(tex.id, false))}
                 >
-                  {painting ? 'Cancel placing' : 'Place on model'}
+                  {placingDecal ? 'Cancel placing' : 'Place on model'}
                 </Button>
               </div>
             </>
@@ -632,7 +635,7 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
               onChange={(blend: BlendMode) => patch(tex.id, { blend })}
             />
           )}
-          {tex.type !== 'twist' && tex.type !== 'decal' && (
+          {tex.type !== 'twist' && (
             <div className={styles.maskRow}>
               <span className={hasMask ? styles.maskOn : styles.hint}>
                 {hasMask ? 'Painted area only' : 'Applies everywhere'}
@@ -646,8 +649,8 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
               </Button>
             </div>
           )}
-          {painting && tex.type !== 'decal' && <PaintTools id={tex.id} />}
-          {tex.type !== 'twist' && tex.type !== 'decal' && <PatternTools tex={tex} />}
+          {painting && <PaintTools id={tex.id} />}
+          {tex.type !== 'twist' && <PatternTools tex={tex} />}
         </>
       )}
     </div>

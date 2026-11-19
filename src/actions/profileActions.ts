@@ -19,7 +19,7 @@ export function exportAllProfiles(): void {
   const own = Object.fromEntries(
     PROFILE_KINDS.map((k) => [k, profiles[k].filter((p) => !p.builtin)]),
   );
-  saveBlob(exportProfiles(own), 'clay-slicer-profiles.json', JSON_TYPE);
+  saveBlob(exportProfiles(own), 'makeapot-profiles.json', JSON_TYPE);
 }
 
 /** Import a profile file; the first imported profile of each kind becomes active. */

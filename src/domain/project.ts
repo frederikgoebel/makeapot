@@ -97,14 +97,14 @@ export function readProject(bytes: Uint8Array): ProjectData {
   } catch {
     throw new Error('Not a valid zip file.');
   }
-  if (!files['project.json']) throw new Error('Not a Clay Slicer project (project.json missing).');
+  if (!files['project.json']) throw new Error('Not a Makeapot project (project.json missing).');
   let json: unknown;
   try {
     json = JSON.parse(strFromU8(files['project.json']));
   } catch {
     throw new Error('project.json is damaged.');
   }
-  if (!isObj(json) || json.format !== PROJECT_FORMAT) throw new Error('Not a Clay Slicer project.');
+  if (!isObj(json) || json.format !== PROJECT_FORMAT) throw new Error('Not a Makeapot project.');
 
   const src = isObj(json.profiles) ? json.profiles : {};
   const profiles = {

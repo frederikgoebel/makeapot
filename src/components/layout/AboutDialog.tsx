@@ -28,6 +28,7 @@ const USED_FOR: Record<string, string> = {
   fflate: 'Zip files (projects)',
   rhino3dm: 'Rhino 3DM export',
   '@types/clipper-lib': 'Type definitions (not in the app)',
+  '@fontsource-variable/dm-sans': 'Typeface (DM Sans)',
 };
 
 const DDU_CITATION =
@@ -82,7 +83,7 @@ function Rows({ list, usedFor }: { list: Pkg[]; usedFor?: boolean }) {
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('about');
   return (
-    <Modal title="Clay Slicer" onClose={onClose}>
+    <Modal title="Makeapot" onClose={onClose} large>
       <div className={styles.tabs} role="tablist" aria-label="About or licences">
         {TABS.map(([id, label]) => (
           <button
@@ -110,8 +111,8 @@ function About() {
   return (
     <>
       <p className={styles.intro}>
-        <strong>Clay Slicer</strong> turns 3D models into G-code for clay 3D printers. It runs
-        entirely in your browser: nothing to install, and your models never leave your computer.
+        <strong>Makeapot</strong> turns 3D models into G-code for clay 3D printers. It runs entirely
+        in your browser: nothing to install, and your models never leave your computer.
       </p>
       <p className={styles.text}>
         Developed by{' '}

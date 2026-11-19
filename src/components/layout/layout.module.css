@@ -2,30 +2,35 @@
   height: 100%;
   display: flex;
   flex-direction: column;
+  padding: 0 var(--gap) var(--gap);
+  background: var(--frame);
 }
 
+/* the top bar sits on the frame, without a box */
 .top {
-  height: 52px;
+  height: 54px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
+  padding: 0 4px 0 8px;
 }
 .brand {
-  color: var(--accent);
-  font-weight: 650;
+  color: var(--text);
+  font-weight: 600;
   font-size: 15px;
+  letter-spacing: -0.01em;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
+}
+.dlIcon {
+  margin-left: 12px;
 }
 .actions {
   flex: none;
   display: flex;
-  gap: 28px; /* the G-code button stands apart from undo / redo / history */
+  gap: 20px; /* the G-code button stands apart from undo / redo / history */
   align-items: center;
 }
 .lbl {
@@ -40,17 +45,18 @@
   flex: none;
 }
 .fileBtn {
-  background: var(--panel-2);
-  border: 1px solid var(--line);
+  background: var(--control, var(--panel-2));
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  padding: 7px 12px;
+  padding: 7px 14px;
   cursor: pointer;
   min-height: 34px;
   display: inline-flex;
   align-items: center;
 }
 .fileBtn:hover {
-  border-color: var(--accent);
+  background: var(--control-hover, var(--panel-3));
+  filter: none;
 }
 .sample {
   width: auto;
@@ -63,12 +69,14 @@
   flex: 1;
   min-height: 0;
   display: flex;
+  gap: var(--gap);
 }
 .sidebar {
   overflow-y: auto;
   background: var(--panel);
   border-right: 1px solid var(--line);
 }
+/* the 3D view is the big panel, below the view tabs */
 .main {
   container: viewport / inline-size;
   position: relative;
@@ -78,49 +86,52 @@
 }
 .viewport {
   position: absolute;
-  inset: 0;
+  inset: var(--tab-h) 0 0 0;
+  background: var(--panel);
+  border-radius: var(--card-r);
+  overflow: hidden;
+}
+/* the first view tab is selected: it sits on the panel's corner, so that corner is square */
+.main:has(.viewTabs [role='group'] > :first-child[aria-pressed='true']) > .viewport {
+  border-top-left-radius: 0;
 }
 
+/* the view tabs sit above the 3D panel; the options of the view float below them, over the model */
 .viewbar {
   position: absolute;
-  top: 12px;
-  left: 12px;
+  top: 0;
+  left: 0;
   right: 330px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--gap);
   width: fit-content;
   max-width: calc(100% - 340px);
-  background: var(--blur);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-  backdrop-filter: blur(6px);
+  z-index: 6; /* above the bed ruler labels */
 }
-.inline {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  color: var(--dim);
+.viewTabs {
+  /* room for the selected tab's right-hand curve */
+  padding-right: var(--tab-r);
 }
-.inline select {
-  width: auto;
-  padding: 3px 6px;
-}
-
 .card {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 300px;
-  max-height: calc(100% - 90px);
+  top: calc(var(--tab-h) + var(--gap));
+  right: var(--gap);
+  width: 304px;
+  max-height: calc(100% - var(--tab-h) - 90px);
   overflow: auto;
-  background: var(--blur);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 10px 14px 12px;
-  backdrop-filter: blur(6px);
+  z-index: 6; /* above the bed ruler labels */
+}
+/* boxes that float over the model: translucent and blurred, so the model shows through */
+.card,
+.viewOpts {
+  padding: 10px 12px 12px;
+  background: rgba(27, 27, 29, 0.62);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 .card h3 {
   margin: 0 0 6px;
@@ -138,7 +149,7 @@
 }
 .cardToggle:hover,
 .cardToggle:focus-visible {
-  color: var(--accent, #e8742a);
+  color: var(--accent-ink);
 }
 .chev {
   width: 10px;
@@ -182,30 +193,46 @@
   bottom: 70px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--panel);
+  background: var(--blur);
   border: 1px solid var(--accent);
   border-radius: 99px;
   padding: 4px 14px;
 }
 .welcome {
   position: absolute;
-  top: 50%;
+  top: calc(50% + var(--tab-h) / 2);
   left: 50%;
   z-index: 5;
   transform: translate(-50%, -50%);
-  width: min(380px, calc(100% - 32px));
+  width: min(540px, calc(100% - 32px));
+  max-height: calc(100% - var(--tab-h) - 24px);
+  overflow: auto;
   display: grid;
   gap: 10px;
-  padding: 22px;
-  text-align: center;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  padding: 30px;
+  text-align: left;
+  --control: var(--panel-3);
+  --control-hover: #36363a;
+  background: var(--panel-2);
+  border: 0;
+  border-radius: 20px;
+  box-shadow:
+    0 0 0 var(--gap) var(--frame),
+    var(--shadow);
 }
 .welcome h2 {
-  margin: 0;
-  font-size: 18px;
+  margin: 0 0 10px;
+}
+/* two-tone heading: black first line, grey second */
+.duo {
+  font-size: 32px;
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.duo span {
+  display: block;
+  color: var(--dim);
 }
 .welcomeSub {
   margin: -4px 0 6px;
@@ -214,15 +241,16 @@
 .welcomeBtn.welcomeBtn {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   gap: 2px;
-  padding: 12px;
-  text-align: center;
+  padding: 12px 16px;
+  border-radius: 12px;
+  text-align: left;
   cursor: pointer;
 }
 .welcomeBtn:hover {
-  border-color: var(--accent);
+  background: var(--panel-3);
 }
 .welcomeBtn strong,
 .welcomeBtn small {
@@ -233,16 +261,51 @@
   font-size: 12px;
 }
 .welcomeSamples {
-  margin-top: 6px;
+  margin-top: 14px;
   color: var(--dim);
-  font-size: 12px;
+  font-size: 12.5px;
 }
-.welcomeSamples div {
+.welcomeSamples > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+/* a sample: its picture (a stored print preview render), name and what it shows */
+.sampleTile {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 8px 12px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: var(--control);
+  border: 0;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.sampleTile:hover {
+  background: var(--control-hover);
+  filter: none;
+}
+.sampleTile img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 9px;
+  margin-bottom: 8px;
+}
+.sampleTile strong {
+  padding: 0 4px;
+  font-weight: 550;
+}
+.sampleTile small {
+  padding: 0 4px;
+  color: var(--dim);
+  font-size: 11.5px;
+  line-height: 1.3;
 }
 .paintBadge {
   background: color-mix(in srgb, var(--paint) 22%, var(--panel));
@@ -260,10 +323,10 @@
   gap: 12px;
   align-items: center;
   background: var(--blur);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 6px 12px;
-  backdrop-filter: blur(6px);
+  border-radius: 12px;
+  padding: 6px 12px 6px 6px;
+  backdrop-filter: blur(8px);
+  z-index: 6;
 }
 .layerbar input[type='range'] {
   flex: 1;
@@ -280,12 +343,11 @@
   .viewbar {
     right: 12px;
     max-width: calc(100% - 24px);
-    gap: 6px 12px;
   }
+  /* narrow: Estimates goes below the view options */
   .card {
-    top: 64px;
-    right: 12px;
-    width: min(300px, calc(100% - 24px));
+    top: calc(var(--tab-h) + 52px);
+    width: min(300px, calc(100% - 2 * var(--gap)));
     max-height: 42%;
   }
   .layerLabel {
@@ -295,7 +357,7 @@
 }
 @container viewport (max-width: 460px) {
   .card {
-    left: 12px;
+    left: var(--gap);
     width: auto;
   }
 }
@@ -355,14 +417,14 @@
   border: 1px solid transparent;
   border-radius: var(--radius);
   padding: 2px 8px;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 13.5px;
+  font-weight: 500;
   text-align: center;
   text-overflow: ellipsis;
 }
 .projectInput:hover,
 .projectInput:focus {
-  border-color: var(--line);
+  border-color: transparent;
   background: var(--panel-2);
 }
 .saveText {
@@ -394,7 +456,7 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #4fd8ff;
+  background: #e8b24a;
   margin-right: 2px;
 }
 
@@ -404,18 +466,16 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 7px;
-  width: 100%;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
+  margin-left: var(--gap);
+  min-width: calc(100% - var(--gap) - var(--tab-r));
 }
 .viewOpts:empty {
   display: none;
 }
 .optLabel {
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--dim);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 .colorModes {
   display: flex;
@@ -430,22 +490,21 @@
 }
 .colorModes button {
   background: none;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   color: var(--dim);
-  padding: 2px 9px;
+  padding: 4px 10px;
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 .colorModes button:hover:not(.modeOn) {
   color: var(--text);
-  border-color: var(--dim);
 }
 .colorModes .modeOn {
   color: var(--text);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: var(--panel-3);
+  font-weight: 500;
 }
 .swatch {
   display: inline-block;
@@ -521,7 +580,7 @@
   border: none;
   padding: 0 2px;
   font-size: 11px;
-  color: var(--accent);
+  color: var(--accent-ink);
   cursor: pointer;
 }
 .lightReset:disabled {
@@ -550,4 +609,19 @@
 }
 .dimmed {
   opacity: 0.4;
+}
+
+/* the first choice on the welcome card: the main action, in the primary blue */
+.welcomeBtn.welcomeMain {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.welcomeBtn.welcomeMain small {
+  color: color-mix(in srgb, var(--on-accent) 72%, var(--accent));
+}
+/* beats the generic button hover (.btn:hover:not(:disabled)) */
+.welcomeBtn.welcomeMain:hover:not(:disabled) {
+  border-color: var(--accent-2);
+  background: var(--accent-2);
 }

@@ -59,7 +59,7 @@
   border-radius: 50%;
   border: 1px solid var(--accent);
   background: var(--panel);
-  color: var(--accent);
+  color: var(--accent-ink);
   cursor: pointer;
 }
 .group {
@@ -104,7 +104,7 @@
   vector-effect: non-scaling-stroke;
 }
 .shape {
-  fill: rgba(232, 121, 74, 0.18);
+  fill: rgba(120, 150, 166, 0.16);
   stroke: var(--accent);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
@@ -169,14 +169,14 @@
   color: var(--text);
 }
 .pick:hover {
-  color: var(--accent-2);
+  color: var(--accent-ink);
 }
 .x:hover:not(:disabled) {
   color: var(--bad);
 }
 .plus:hover {
   background: var(--accent);
-  color: #1a0f0a;
+  color: var(--text);
 }
 
 /* corner radius handle of the selected point */

@@ -19,10 +19,10 @@
 
 .num {
   width: 68px;
-  background: var(--bg);
+  background: var(--field);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   padding: 3px 6px;
   text-align: right;
   font: inherit;

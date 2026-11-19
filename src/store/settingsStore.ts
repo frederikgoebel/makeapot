@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { scaleTextureLengths } from '../core/textures/scaleTextures';
 import { beadArea, mm3SToCm3Min } from '../core/toolpath/bead';
 import { persist } from 'zustand/middleware';
 import type { TextureLayer, TextureType } from '../core/types';
@@ -26,6 +27,8 @@ interface SettingsState {
   textures: TextureLayer[];
 
   setPrint: (patch: Partial<PrintSettings>) => void;
+  /** Set the model scale; with `scaleTextures` the textures' sizes are scaled along (one edit). */
+  setScale: (scalePct: number) => void;
   selectProfile: (kind: ProfileKind, id: string) => void;
   /** Edit the active profile. Editing a built-in forks it into a user copy first. */
   patchProfile: <K extends ProfileKind>(kind: K, patch: Editable<K>) => void;
@@ -83,6 +86,17 @@ export const useSettingsStore = create<SettingsState>()(
       textures: [],
 
       setPrint: (patch) => set((s) => ({ print: { ...s.print, ...patch } })),
+      setScale: (scalePct) =>
+        set((s) => {
+          const k = scalePct / s.print.scalePct;
+          return {
+            print: { ...s.print, scalePct },
+            textures:
+              s.print.scaleTextures && k !== 1 && Number.isFinite(k)
+                ? s.textures.map((t) => scaleTextureLengths(t, k))
+                : s.textures,
+          };
+        }),
 
       selectProfile: (kind, id) => set((s) => ({ selected: { ...s.selected, [kind]: id } })),
 

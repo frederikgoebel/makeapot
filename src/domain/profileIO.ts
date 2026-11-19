@@ -35,7 +35,7 @@ export function parseProfiles(text: string): Partial<ProfileLists> {
     typeof file.profiles !== 'object' ||
     !file.profiles
   )
-    throw new Error('Not a Clay Slicer profile file.');
+    throw new Error('Not a Makeapot profile file.');
   const out: Partial<ProfileLists> = {};
   for (const kind of PROFILE_KINDS) {
     const list = (file.profiles as Record<string, unknown>)[kind];

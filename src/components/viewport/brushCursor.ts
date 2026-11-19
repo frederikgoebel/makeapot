@@ -10,7 +10,7 @@ export function createBrushCursorMaterial(): ShaderMaterial {
     uniforms: {
       uEdge: { value: 0.5 },
       uOpacity: { value: 1 },
-      uColor: { value: new Color('#5aa9ff') },
+      uColor: { value: new Color('#c4d6e0') },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;

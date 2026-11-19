@@ -43,7 +43,7 @@ export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'):
   };
 
   const out: string[] = [
-    '; Clay Slicer G-code',
+    '; Makeapot G-code',
     `; model: ${name}`,
     `; mode: ${s.mode}, nozzle ${s.nozzle} mm, layer ${s.layerHeight} mm, calculated line width ${nominalWidth(s).toFixed(2)} mm`,
     `; speed ${s.printSpeed} mm/s, extrusion ${mm3SToCm3Min(s.extrusionRate).toFixed(1)} cm3/min, E-diameter ${s.eDia} mm (calibrate!)`,
@@ -86,10 +86,14 @@ export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'):
     if (i === r.pauseAt && s.pauseSeconds > 0) {
       const zPrev = xyz[3 * i - 1];
       const zUp = Math.min(s.buildHeight, zPrev + s.pauseLift);
+      const liftF = Math.round(Math.max(1, s.pauseLiftSpeed ?? 25) * 60);
+      // back down fast to just above the print, the last few mm slowly
+      const near = Math.min(zUp, zPrev + 5);
       out.push(`; pause after floor: ${fmt(s.pauseSeconds)} s`);
-      out.push(`G1 Z${fmt(zUp)} F1500`);
+      out.push(`G1 Z${fmt(zUp)} F${liftF}`);
       out.push(`G4 P${Math.round(s.pauseSeconds * 1000)}`);
-      out.push(`G1 Z${fmt(zPrev)} F1500`);
+      if (near < zUp) out.push(`G1 Z${fmt(near)} F${liftF}`);
+      out.push(`G1 Z${fmt(zPrev)} F600`);
       lastF = -1;
     }
     const f = r.feature[i];

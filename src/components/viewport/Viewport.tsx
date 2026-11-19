@@ -37,7 +37,7 @@ export function Viewport({ mesh }: { mesh: Float32Array | null }) {
             useUiStore.getState().setShapeSection(null);
         }}
       >
-        <color attach="background" args={['#161311']} />
+        <color attach="background" args={['#1b1b1d']} />
         <Bed />
         {mesh && <ModelMesh mesh={mesh} />}
         <ShapeHandles />

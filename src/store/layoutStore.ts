@@ -61,7 +61,7 @@ const initial = () => ({
     FloatRect
   >,
   active: { left: 'model', right: null } as Record<DockSide, PanelId | null>,
-  width: { left: 340, right: 340 },
+  width: { left: 420, right: 420 },
   stack: [] as PanelId[],
   folded: { left: false, right: false } as Record<DockSide, boolean>,
   shut: {} as Partial<Record<PanelId, boolean>>,
@@ -153,7 +153,7 @@ export const useLayoutStore = create<LayoutState>()(
           place,
           rect,
           active: fixActive(place, { ...base.active, ...p.active }),
-          width: { left: clampW(p.width?.left ?? 340), right: clampW(p.width?.right ?? 340) },
+          width: { left: clampW(p.width?.left ?? 420), right: clampW(p.width?.right ?? 420) },
           stack: (p.stack ?? []).filter((id) => PANEL_ORDER.includes(id) && place[id] === 'float'),
           folded: { left: !!p.folded?.left, right: !!p.folded?.right },
           shut: Object.fromEntries(PANEL_ORDER.map((id) => [id, !!p.shut?.[id]])),

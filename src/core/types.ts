@@ -111,6 +111,8 @@ export type PrintMode = 'spiral' | 'layered' | 'normal';
 
 /** Where the top surface is not flat: close each layer's curve across the cut, or keep open lines */
 export type PatternKind =
+  /** 1 everywhere: an Offset texture's base, limited by painting (as a mask it is the same as none) */
+  | 'everywhere'
   | 'simplex'
   | 'billow'
   | 'ridged'
@@ -226,6 +228,8 @@ export interface SliceSettings {
   pauseSeconds: number;
   /** how far the nozzle lifts during the pause, mm */
   pauseLift: number;
+  /** mm/s for the lift and the way back (the last 5 mm down are slow) */
+  pauseLiftSpeed: number;
   /** direction of the first line layer for the line / grid patterns, degrees */
   floorAngle: number;
   textureFadeIn: number;

@@ -40,7 +40,7 @@ export async function write3dm(
   const rh = await rhino();
   const file = new rh.File3dm();
   file.settings().modelUnitSystem = rh.UnitSystem.Millimeters;
-  file.strings().set('source', `clay slicer: ${opts.name}`);
+  file.strings().set('source', `Makeapot: ${opts.name}`);
   // one parent layer ("Toolpath" or "Preview mesh") with a sub-layer per part (Floor, Wall …,
   // Blobs), and per part one group, so a part is picked as a whole in Rhino / Grasshopper
   const parent = new rh.Layer();

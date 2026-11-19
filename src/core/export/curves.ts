@@ -97,7 +97,7 @@ export function toolpathCurves(
  */
 export function curvesObj(c: { curves: PathCurve[]; blobs: PathBlob[] }, blobs: boolean): string {
   const f = (v: number) => (Math.round(v * 1000) / 1000).toString();
-  const out: string[] = ['# clay slicer: toolpath as polylines (mm, Z up)'];
+  const out: string[] = ['# Makeapot: toolpath as polylines (mm, Z up)'];
   let base = 1;
   for (const k of c.curves) {
     const part = FEATURE_LAYERS[k.feature] ?? 'Other';

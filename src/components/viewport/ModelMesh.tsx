@@ -48,9 +48,9 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
   const mask = useMaskStore((s) => (paint.textureId ? s.masks[paint.textureId] : undefined));
 
   const paintTex = useSettingsStore((s) => s.textures.find((t) => t.id === paint.textureId));
-  /** decals are positioned by clicking; every other texture is painted as a mask */
+  /** pictures (a decal, an image mask) are positioned by clicking; masks are painted */
   const placingImage = paint.textureId !== null && paint.placeImage;
-  const placing = paintTex?.type === 'decal' || placingImage;
+  const placing = paint.placeDecal || placingImage;
   const painting = paint.textureId !== null && !placing;
   /** the mask is shown while it is painted and while its image is placed */
   const showMask = painting || placingImage;
@@ -113,7 +113,7 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
 
   // pictures (a decal being placed, an image mask) are drawn per pixel in the shader, so they
   // stay sharp; they are placed around each layer's centre like the slicer does
-  const decalTex = paintTex?.type === 'decal' ? paintTex : null;
+  const decalTex = paintTex?.type === 'decal' && paint.placeDecal ? paintTex : null;
   const decalImage = useImageStore((s) => (decalTex ? s.images[decalTex.id] : undefined));
   const imgPattern = showMask && shownPattern?.kind === 'image' ? shownPattern : null;
   const picture: { image: Mask; place: ImagePlacement; invert: boolean; mode: 1 | 2 } | null =

@@ -24,10 +24,10 @@ import styles from './viewport.module.css';
 /** Handle size in screen terms: grows with camera distance. */
 const SCREEN_SCALE = 0.0022;
 const LOOP_POINTS = 96;
-const ORANGE = '#ff8a4c';
+const ORANGE = '#8fb0c2';
 /** a section whose handle is hovered */
-const HOVER = '#ffd2a8';
-const PALE = '#f3e1d2';
+const HOVER = '#c4d6e0';
+const PALE = '#f2f2f3';
 const AXIS = { x: '#e5484d', y: '#3fb950', z: '#4c8dff' } as const;
 
 const round05 = (v: number) => Math.round(v * 2) / 2;

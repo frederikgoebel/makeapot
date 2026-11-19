@@ -25,7 +25,7 @@
 .svg {
   width: 100%;
   height: auto;
-  background: var(--bg);
+  background: var(--field);
   border: 1px solid var(--line);
   border-radius: 6px;
   touch-action: none;

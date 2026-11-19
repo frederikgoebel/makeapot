@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import {
   MIN_DOCK,
   PANEL_TITLES,
@@ -9,11 +9,18 @@ import {
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { startPanelDrag } from './dragStore';
 import { PANEL_CONTENT } from './panelDefs';
+import { PANEL_ICONS } from './panelIcons';
+import tabStyles from '../ui/tabs.module.css';
 import styles from './dock.module.css';
 
+/** Dragging the edge this far below the smallest width folds the dock away. */
+const FOLD_PAST = 60;
+
 /**
- * A dock: a tab bar and the active panel, with a draggable edge to resize it.
- * Tabs can be dragged out to float the panel or into the other dock.
+ * A dock: folder tabs on top of one panel (the selected tab joins the panel), and a draggable
+ * edge to resize it. When the names do not fit, the tabs show icons; dragging the edge past the
+ * smallest width folds the dock. Tabs can be dragged out to float the panel or into the other
+ * dock.
  */
 export function Dock({ side }: { side: DockSide }) {
   const place = useLayoutStore((s) => s.place);
@@ -24,8 +31,46 @@ export function Dock({ side }: { side: DockSide }) {
   const folded = useLayoutStore((s) => s.folded[side]);
   const setFolded = useLayoutStore((s) => s.setFolded);
   const grab = useRef(0);
-
   const ids = panelsIn(place, side);
+
+  // icons instead of names while the names do not fit (measured, so it works for any font size)
+  const barRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const namesWidth = useRef(0);
+  const compactRef = useRef(false);
+  const [compact, setCompact] = useState(false);
+  const idsKey = ids.join();
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const list = listRef.current;
+    if (!bar || !list) return;
+    const set = (c: boolean) => {
+      compactRef.current = c;
+      setCompact(c);
+    };
+    const check = () => {
+      if (!compactRef.current) {
+        if (list.scrollWidth > list.clientWidth + 1) {
+          namesWidth.current = list.scrollWidth;
+          set(true);
+        }
+      } else {
+        const fold = bar.lastElementChild as HTMLElement | null;
+        const room = bar.clientWidth - (fold && fold !== list ? fold.offsetWidth + 6 : 0);
+        if (room >= namesWidth.current) set(false);
+      }
+    };
+    // other tabs (or a fresh mount): measure the names again
+    set(false);
+    const raf = requestAnimationFrame(check);
+    const ro = new ResizeObserver(check);
+    ro.observe(bar);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [folded, idsKey]);
+
   if (ids.length === 0 || !active) return null;
 
   // folded: a thin strip at the edge with the tab names, any of them opens the dock again
@@ -78,8 +123,17 @@ export function Dock({ side }: { side: DockSide }) {
     e.preventDefault();
     const startX = e.clientX;
     const startW = width;
-    const move = (ev: globalThis.PointerEvent) =>
-      setWidth(side, startW + (side === 'left' ? ev.clientX - startX : startX - ev.clientX));
+    const move = (ev: globalThis.PointerEvent) => {
+      const w = startW + (side === 'left' ? ev.clientX - startX : startX - ev.clientX);
+      if (w < MIN_DOCK - FOLD_PAST) {
+        // dragged well past the smallest width: fold, keeping the width for unfolding
+        setWidth(side, startW);
+        setFolded(side, true);
+        up();
+        return;
+      }
+      setWidth(side, w);
+    };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
@@ -95,6 +149,10 @@ export function Dock({ side }: { side: DockSide }) {
     const dir = side === 'left' ? 1 : -1;
     if (e.key === 'ArrowRight') setWidth(side, width + step * dir);
     if (e.key === 'ArrowLeft') setWidth(side, width - step * dir);
+    // at the smallest width, one more step towards the edge folds the dock
+    const shrink =
+      (side === 'left' && e.key === 'ArrowLeft') || (side === 'right' && e.key === 'ArrowRight');
+    if (shrink && width <= MIN_DOCK) setFolded(side, true);
   };
 
   return (
@@ -103,28 +161,32 @@ export function Dock({ side }: { side: DockSide }) {
       style={{ width }}
       aria-label={`${side} panel`}
     >
-      <div className={styles.tabs}>
-        {side === 'right' && foldBtn}
-        <div className={styles.tabList} role="tablist">
+      <div className={styles.tabs} ref={barRef}>
+        <div className={`${tabStyles.bar} ${styles.tabList}`} role="tablist" ref={listRef}>
           {ids.map((id) => (
             <button
               key={id}
               type="button"
               role="tab"
               aria-selected={id === active}
-              className={id === active ? styles.tabOn : styles.tab}
-              title="Click to show. Drag to float it or move it to the other side."
+              className={`${tabStyles.tab} ${id === active ? tabStyles.on : ''}`}
+              aria-label={PANEL_TITLES[id]}
+              title={`${compact ? `${PANEL_TITLES[id]}. ` : ''}Click to show. Drag to float it or move it to the other side.`}
               onClick={() => activate(side, id)}
               onPointerDown={(e) => {
                 grab.current = e.clientX - e.currentTarget.getBoundingClientRect().left;
                 startPanelDrag(id, e, { x: grab.current, y: 14 });
               }}
             >
-              {PANEL_TITLES[id]}
+              {compact ? (
+                <span className={styles.tabIcon}>{PANEL_ICONS[id]}</span>
+              ) : (
+                PANEL_TITLES[id]
+              )}
             </button>
           ))}
         </div>
-        {side === 'left' && foldBtn}
+        {foldBtn}
       </div>
       <div className={styles.body} data-pane-body>
         <ErrorBoundary label={PANEL_TITLES[active]}>
@@ -141,7 +203,7 @@ export function Dock({ side }: { side: DockSide }) {
         tabIndex={0}
         onPointerDown={resize}
         onKeyDown={keyResize}
-        onDoubleClick={() => setWidth(side, 340)}
+        onDoubleClick={() => setWidth(side, 420)}
         title="Drag to resize. Double-click to reset."
       />
     </aside>

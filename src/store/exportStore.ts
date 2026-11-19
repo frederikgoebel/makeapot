@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-/** The "Download preview model" dialog: which project it is for (null = closed). */
+/** The "Download 3D model" dialog: which project it is for (null = closed). */
 interface ExportState {
   projectId: string | null;
   open: (id: string) => void;

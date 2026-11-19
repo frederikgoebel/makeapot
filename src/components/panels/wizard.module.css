@@ -36,7 +36,7 @@
 }
 .current b {
   background: var(--accent);
-  color: var(--bg);
+  color: var(--text);
 }
 .intro {
   margin: 0 0 12px;
@@ -104,13 +104,13 @@
 }
 .badgeSet {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .link {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--accent);
+  color: var(--accent-ink);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;

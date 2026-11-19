@@ -4,7 +4,7 @@
   z-index: 200;
   display: grid;
   place-items: center;
-  background: rgba(10, 8, 7, 0.55);
+  background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(2px);
 }
 .dialog {
@@ -17,6 +17,12 @@
   border-radius: 12px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
   overflow: hidden;
+}
+.large {
+  width: min(620px, calc(100vw - 32px));
+}
+.large .head h2 {
+  font-size: 18px;
 }
 .head {
   flex: none;

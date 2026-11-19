@@ -1,5 +1,5 @@
 import { useTexturesPanelVisible } from './store/layoutStore';
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { openFile } from './actions/projectActions';
 import { restoreLastProject, startAutosave } from './actions/projectManager';
 import styles from './components/layout/layout.module.css';
@@ -39,13 +39,6 @@ export default function App() {
   useEffect(() => {
     if (!texturesVisible) useUiStore.getState().setPaintTexture(null);
   }, [texturesVisible]);
-
-  const meshRadius = useMemo(() => {
-    let r = 0;
-    if (mesh)
-      for (let i = 0; i < mesh.length; i += 3) r = Math.max(r, Math.hypot(mesh[i], mesh[i + 1]));
-    return r;
-  }, [mesh]);
 
   // reopen the project that was open last, then save every change
   useEffect(() => {
@@ -101,7 +94,7 @@ export default function App() {
             <Viewport mesh={mesh} />
           </div>
           <ViewBar />
-          <StatsCard meshRadius={meshRadius} />
+          <StatsCard />
           {busy && <div className={styles.badge}>Slicing…</div>}
           {modelError && (
             <div className={`${styles.card} ${styles.warn} ${styles.bad}`}>{modelError}</div>

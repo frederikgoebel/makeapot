@@ -1,6 +1,7 @@
 import { useSectionStore } from '../../store/sectionStore';
 import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import styles from './controls.module.css';
+import tabStyles from './tabs.module.css';
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'default' | 'primary' | 'danger';
@@ -123,6 +124,7 @@ export function Segmented<T extends string>({
   label,
   disabled,
   titles,
+  variant = 'segmented',
 }: {
   value: T;
   options: readonly (readonly [T, string])[];
@@ -132,9 +134,12 @@ export function Segmented<T extends string>({
   disabled?: (v: T) => boolean;
   /** tooltip per option */
   titles?: Partial<Record<T, string>>;
+  /** 'tabs': folder tabs on top of a panel (see tabs.module.css) */
+  variant?: 'segmented' | 'tabs';
 }) {
+  const tabs = variant === 'tabs';
   return (
-    <div className={styles.seg} role="group" aria-label={label}>
+    <div className={tabs ? tabStyles.bar : styles.seg} role="group" aria-label={label}>
       {options.map(([v, name]) => (
         <button
           key={v}
@@ -142,7 +147,13 @@ export function Segmented<T extends string>({
           aria-pressed={v === value}
           title={titles?.[v]}
           disabled={disabled?.(v)}
-          className={v === value ? styles.on : undefined}
+          className={
+            tabs
+              ? `${tabStyles.tab} ${v === value ? tabStyles.on : ''}`
+              : v === value
+                ? styles.on
+                : undefined
+          }
           onClick={() => onChange(v)}
         >
           {name}

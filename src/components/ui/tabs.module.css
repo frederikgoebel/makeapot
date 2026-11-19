@@ -1,0 +1,77 @@
+/*
+ * Folder tabs, shared by the panel tabs and the view switch: plain labels with a short vertical
+ * line between them. The selected tab takes the panel's colour and joins the panel below it, so
+ * the panel's top edge steps up around it (rounded top corners, small inward curves at its foot).
+ * The panel under a tab bar starts var(--tab-h) lower; when the first tab is selected the panel's
+ * top-left corner is square (see :has() rules in dock.module.css and layout.module.css).
+ */
+.bar {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+.tab {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: var(--tab-h);
+  padding: 0 11px;
+  font: inherit;
+  font-size: 13.5px;
+  white-space: nowrap;
+  color: var(--dim);
+  background: none;
+  border: 0;
+  border-radius: var(--tab-r) var(--tab-r) 0 0;
+  cursor: pointer;
+}
+.tab:hover:not(:disabled):not(.on) {
+  color: var(--text);
+  filter: none;
+}
+/* separators only between two unselected tabs */
+.tab:not(.on) + .tab:not(.on)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 13px;
+  margin-top: -6px;
+  border-left: 1px solid #3c3c40;
+}
+.on {
+  color: var(--text);
+  font-weight: 500;
+  background: var(--panel);
+  cursor: default;
+}
+.on::before,
+.on::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: var(--tab-r);
+  height: var(--tab-r);
+  pointer-events: none;
+}
+.on::before {
+  left: calc(-1 * var(--tab-r));
+  background: radial-gradient(
+    circle at 0 0,
+    transparent calc(var(--tab-r) - 0.5px),
+    var(--panel) var(--tab-r)
+  );
+}
+.on::after {
+  right: calc(-1 * var(--tab-r));
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent calc(var(--tab-r) - 0.5px),
+    var(--panel) var(--tab-r)
+  );
+}
+/* the first tab sits on the panel's left edge: no curve on that side */
+.on:first-child::before {
+  display: none;
+}

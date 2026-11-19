@@ -331,10 +331,14 @@ function spiralFill(inner: Pt[], spacing: number, outward: boolean): Pt[] {
   const revs = Math.max(1, Math.ceil(rEff / spacing));
   const s0 = Math.max(0.002, (0.5 * spacing) / rEff);
   const total = revs * N;
+  // the spiral moves one spacing inwards per turn; on its own its outermost turn would only touch
+  // the inset ring at the seam and leave a crescent (a missing line) next to the wall. So one full
+  // turn runs along the ring itself (first when spiralling in, last when spiralling out).
+  const end = total + N;
   const pts: Pt[] = [];
-  for (let q = 0; q <= total; q++) {
-    const m = outward ? q : total - q;
-    const scale = s0 + (1 - s0) * (m / total);
+  for (let q = 0; q <= end; q++) {
+    const m = outward ? q : end - q;
+    const scale = s0 + (1 - s0) * Math.min(1, m / total);
     const [px, py] = inner[m % N];
     pts.push([cx + (px - cx) * scale, cy + (py - cy) * scale]);
   }

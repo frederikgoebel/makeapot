@@ -451,6 +451,29 @@ export function commitProjectName(): void {
   if (wanted !== ps.name) ps.setName(wanted, ps.autoNamed && !ps.name.trim());
 }
 
+/**
+ * Rename a stored project (or the open one). The name is made unique among the other projects;
+ * an empty name keeps the old one.
+ */
+export async function renameStoredProject(id: string, name: string): Promise<void> {
+  const ps = useProjectStore.getState();
+  const others = ps.library.filter((m) => m.id !== id).map((m) => m.name);
+  const meta = ps.library.find((m) => m.id === id);
+  if (!meta || !name.trim() || name.trim() === meta.name) return;
+  const wanted = uniqueName(name.trim(), others);
+  if (id === ps.id) {
+    ps.setName(wanted);
+    await flush();
+  } else {
+    const bytes = await lib().get(id);
+    if (!bytes) return;
+    const p = readProject(bytes);
+    const out = writeProject({ ...p, name: wanted });
+    await lib().put({ ...meta, name: wanted, size: out.length }, out);
+  }
+  await refreshLibrary();
+}
+
 /** A copy of a stored project under a new name; it is not opened. */
 export async function duplicateStoredProject(id: string): Promise<void> {
   if (id === useProjectStore.getState().id) await flush();
@@ -468,8 +491,34 @@ export async function duplicateStoredProject(id: string): Promise<void> {
 }
 
 /**
+ * A stored (or the open) project's base model, for "Download 3D model": the triangles as they were
+ * loaded (the original STL, or the drawn shape's mesh) and as they are placed for slicing (scale,
+ * rotation, shrinkage compensation applied).
+ */
+export async function projectModel(id: string): Promise<{
+  name: string;
+  modelName: string;
+  drawn: boolean;
+  raw: Float32Array;
+  placed: Float32Array;
+}> {
+  const meta = useProjectStore.getState().library.find((m) => m.id === id);
+  const open = useProjectStore.getState().id === id;
+  const p = open ? collectProject() : readProject((await lib().get(id)) as Uint8Array);
+  if (!p.raw) throw new Error('This project has no model yet.');
+  const placed = buildMesh(p.raw, meshTransform(p.print, p.profiles.clay), p.shape !== null);
+  return {
+    name: meta?.name ?? p.name,
+    modelName: p.modelName ?? p.name,
+    drawn: p.shape !== null,
+    raw: p.raw,
+    placed,
+  };
+}
+
+/**
  * A stored (or the open) project sliced, with the swept bead mesh of the print preview: the
- * material for "Download preview model". Runs in the slicing worker.
+ * material for "Download 3D model". Runs in the slicing worker.
  */
 export async function slicePreviewProject(
   id: string,

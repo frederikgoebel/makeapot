@@ -12,6 +12,8 @@ import type {
 /** Settings that belong to one print rather than to a machine, nozzle or clay. */
 export interface PrintSettings {
   scalePct: number;
+  /** changing the scale scales the textures' sizes with it (depth, wavelength, decal size ...) */
+  scaleTextures: boolean;
   rotX: number;
   rotY: number;
   rotZ: number;
@@ -43,6 +45,8 @@ export interface PrintSettings {
   pauseSeconds: number;
   /** mm the nozzle lifts during the pause */
   pauseLift: number;
+  /** how fast the nozzle moves up and back for the pause, mm/s */
+  pauseLiftSpeed: number;
   textureFadeIn: number;
   /** distance between the points of the printed path, mm */
   segLen: number;
@@ -56,6 +60,7 @@ export interface PrintSettings {
 
 export const DEFAULT_PRINT: PrintSettings = {
   scalePct: 100,
+  scaleTextures: true,
   rotX: 0,
   rotY: 0,
   rotZ: 0,
@@ -81,6 +86,7 @@ export const DEFAULT_PRINT: PrintSettings = {
   pauseAfterFloor: true,
   pauseSeconds: 20,
   pauseLift: 300,
+  pauseLiftSpeed: 80,
   textureFadeIn: 0,
   segLen: 1,
   ohReduce: false,

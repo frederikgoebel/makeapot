@@ -21,7 +21,9 @@ export function MenuButton({ items, label }: { items: MenuItem[]; label: string 
     const close = () => setPos(null);
     const key = (e: KeyboardEvent) => e.key === 'Escape' && close();
     const down = (e: PointerEvent) => {
-      if (!(e.target as Element).closest(`.${styles.menu}`) && e.target !== btn.current) close();
+      const t = e.target as Element;
+      // the button itself toggles (its icon is an svg inside it, so compare by containment)
+      if (!t.closest(`.${styles.menu}`) && !btn.current?.contains(t)) close();
     };
     window.addEventListener('keydown', key);
     window.addEventListener('pointerdown', down);
@@ -52,7 +54,12 @@ export function MenuButton({ items, label }: { items: MenuItem[]; label: string 
           setPos({ x: r.right, y: r.bottom + 4 });
         }}
       >
-        ⋯
+        {/* drawn, so the dots sit exactly in the middle (the ⋯ glyph sits low in most fonts) */}
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+          <circle cx="3" cy="8" r="1.5" />
+          <circle cx="8" cy="8" r="1.5" />
+          <circle cx="13" cy="8" r="1.5" />
+        </svg>
       </button>
       {pos &&
         createPortal(

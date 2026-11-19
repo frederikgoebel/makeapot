@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Object3D } from 'three';
 import App from './App';
+import '@fontsource-variable/dm-sans';
 import './styles/global.css';
 
 // The whole app is Z-up (printer coordinates). Must happen before any camera is created.

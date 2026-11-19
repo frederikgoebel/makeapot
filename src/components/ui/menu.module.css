@@ -7,15 +7,14 @@
   background: none;
   border: 1px solid transparent;
   border-radius: var(--radius);
+  padding: 0;
   color: var(--dim);
-  font-size: 20px;
-  line-height: 1;
   cursor: pointer;
 }
 .dots:hover,
 .dots[aria-expanded='true'] {
-  background: var(--panel);
-  border-color: var(--line);
+  background: var(--control-hover, var(--panel-3));
+  border-color: transparent;
   color: var(--text);
 }
 .menu {

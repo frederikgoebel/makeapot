@@ -55,7 +55,7 @@
 .icons {
   display: flex;
   gap: 3px;
-  color: var(--accent-2);
+  color: var(--accent-ink);
   flex-wrap: wrap;
 }
 .units {

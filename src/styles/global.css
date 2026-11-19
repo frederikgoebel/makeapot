@@ -1,17 +1,32 @@
 :root {
-  --bg: #161311;
-  --panel: #211d1a;
-  --panel-2: #2a2521;
-  --line: #3a332d;
-  --text: #ece4dc;
-  --dim: #a39789;
-  --accent: #d2693f;
-  --accent-2: #e8a06a;
-  --bad: #e5594b;
+  /* dark panels on a near-black frame, one slate blue (after the "hanssen" reference) */
+  --frame: #0d0d0e;
+  --bg: #0d0d0e;
+  --panel: #1b1b1d;
+  --panel-2: #242426;
+  --panel-3: #2d2d30;
+  --line: #2c2c2f;
+  --text: #ededee;
+  --dim: #96969c;
+  --accent: #7896a6;
+  --accent-2: #8aa7b6;
+  /* blue for text and thin marks on the dark panels (> 4.5:1) */
+  --accent-ink: #9fb8c5;
+  --on-accent: #0d0d0e;
+  --bad: #ef6b5b;
   --warn: #e8b24a;
-  --paint: #5aa9ff;
-  --radius: 8px;
-  --blur: color-mix(in srgb, var(--panel) 88%, transparent);
+  /* the other textures' masks (the selected one is in --accent) */
+  --paint: #c2925f;
+  --radius: 10px;
+  --card-r: 16px;
+  --tab-h: 38px;
+  --tab-r: 10px;
+  --gap: 8px;
+  --field: #121213;
+  --pill: 999px;
+  --blur: rgba(27, 27, 29, 0.92);
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --font: 'DM Sans Variable', 'DM Sans', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
   color-scheme: dark;
 }
 
@@ -29,16 +44,20 @@ body,
 body {
   background: var(--bg);
   color: var(--text);
-  font:
-    13px/1.45 system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font: 12.5px/1.45 var(--font);
+  font-feature-settings: 'tnum' 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  letter-spacing: -0.01em;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-2);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -51,7 +70,7 @@ select {
   appearance: none;
   -webkit-appearance: none;
   padding-right: 26px !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a39789' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2396969c' stroke-width='1.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 9px center;
   cursor: pointer;
@@ -60,17 +79,32 @@ select {
 select,
 textarea,
 input[type='text'] {
-  background-color: var(--bg);
+  background-color: var(--control, var(--panel-2));
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
   font: inherit;
-  padding: 5px 8px;
+  padding: 4px 10px;
   width: 100%;
 }
 
+select:hover {
+  background-color: var(--control-hover, var(--panel-3));
+}
+textarea,
+input[type='text'] {
+  background-color: var(--field);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--accent);
+}
+
+/* sliders: the browser's own, filled in the primary colour */
 input[type='range'] {
   accent-color: var(--accent);
+  cursor: pointer;
 }
 
 /* Fallback so every clickable control reacts to the pointer; component rules refine it. */
@@ -82,7 +116,7 @@ summary:hover,
 }
 button:not(:disabled):not([data-nohover]):hover,
 label[for]:not([data-nohover]):hover {
-  filter: brightness(1.12);
+  filter: brightness(1.1);
 }
 
 /*

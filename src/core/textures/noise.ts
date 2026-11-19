@@ -221,6 +221,12 @@ export const PATTERN_KINDS: readonly (readonly [PatternKind, string])[] = [
   ['image', 'Image'],
 ];
 
+/** An Offset texture's own pattern can also be the same everywhere, to paint where it goes. */
+export const OFFSET_PATTERN_KINDS: readonly (readonly [PatternKind, string])[] = [
+  ['everywhere', 'Everywhere (paint where it goes)'],
+  ...PATTERN_KINDS,
+];
+
 export const DEFAULT_PATTERN: MaskPattern = {
   kind: 'simplex',
   scale: 20,
@@ -310,6 +316,7 @@ function patternField(p: MaskPattern, c: PatternCtx, image: Mask | null | undefi
       return Math.min(1, Math.max(0, t + bend));
     }
     case 'curvature':
+    case 'everywhere':
       return 1; // handled in patternMask
     case 'image': {
       if (!image) return 1;
@@ -324,6 +331,7 @@ function patternField(p: MaskPattern, c: PatternCtx, image: Mask | null | undefi
 
 /** Mask strength 0..1 of a pattern at a point. */
 export function patternMask(p: MaskPattern, c: PatternCtx, image?: Mask | null): number {
+  if (p.kind === 'everywhere') return 1;
   if (p.kind === 'curvature') {
     // sharper than `scale` mm radius: curvature x radius >= 1
     const k = c.curv ?? 0;

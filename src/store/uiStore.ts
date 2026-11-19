@@ -15,6 +15,8 @@ interface PaintState {
   opacity: number;
   /** clicking places the texture's image mask instead of painting */
   placeImage: boolean;
+  /** clicking places the decal's picture instead of painting (decals can also get a painted mask) */
+  placeDecal: boolean;
 }
 
 interface UiState {
@@ -22,6 +24,9 @@ interface UiState {
   colorMode: ColorMode;
   /** Layers view: draw the real bead size (width x layer height) instead of hairlines */
   showBeads: boolean;
+  /** overhang colours count the weight of the clay above */
+  ohLoad: boolean;
+  setOhLoad: (v: boolean) => void;
   setShowBeads: (v: boolean) => void;
   /** layer shown up to (fractional); null = everything */
   layer: number | null;
@@ -59,8 +64,11 @@ interface UiState {
   setShowHandles: (v: boolean) => void;
   setTexCollapsed: (id: string, collapsed: boolean) => void;
   /** Start/stop painting a texture. Painting needs the model visible. */
-  /** brush on for a texture (or off with null); `placeImage` places its image mask instead */
-  setPaintTexture: (id: string | null, placeImage?: boolean) => void;
+  /**
+   * brush on for a texture (or off with null); `placeImage` places its image mask instead,
+   * `placeDecal` the decal's picture
+   */
+  setPaintTexture: (id: string | null, placeImage?: boolean, placeDecal?: boolean) => void;
   patchPaint: (patch: Partial<Omit<PaintState, 'textureId'>>) => void;
 }
 
@@ -68,6 +76,8 @@ export const useUiStore = create<UiState>()((set) => ({
   view: 'model',
   colorMode: 'height',
   showBeads: false,
+  ohLoad: true,
+  setOhLoad: (ohLoad) => set({ ohLoad }),
   showMasks: false,
   setShowMasks: (showMasks) => set({ showMasks }),
   selectedTex: null,
@@ -85,6 +95,7 @@ export const useUiStore = create<UiState>()((set) => ({
     hardness: 55,
     opacity: 100,
     placeImage: false,
+    placeDecal: false,
   },
   collapsedTex: {},
   symX: false,
@@ -102,9 +113,14 @@ export const useUiStore = create<UiState>()((set) => ({
   setShowHandles: (showHandles) => set({ showHandles }),
   setTexCollapsed: (id, collapsed) =>
     set((s) => ({ collapsedTex: { ...s.collapsedTex, [id]: collapsed } })),
-  setPaintTexture: (textureId, placeImage = false) =>
+  setPaintTexture: (textureId, placeImage = false, placeDecal = false) =>
     set((s) => ({
-      paint: { ...s.paint, textureId, placeImage: textureId !== null && placeImage },
+      paint: {
+        ...s.paint,
+        textureId,
+        placeImage: textureId !== null && placeImage,
+        placeDecal: textureId !== null && !placeImage && placeDecal,
+      },
     })),
   patchPaint: (patch) => set((s) => ({ paint: { ...s.paint, ...patch } })),
 }));

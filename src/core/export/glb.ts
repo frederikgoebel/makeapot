@@ -84,7 +84,7 @@ export function writeGlb(nodesIn: GlbNode[]): Uint8Array {
     nodes.push({ name: n.name, mesh: meshes.length - 1 });
   }
   const json = {
-    asset: { version: '2.0', generator: 'clay slicer' },
+    asset: { version: '2.0', generator: 'Makeapot' },
     scene: 0,
     scenes: [{ nodes: nodes.map((_, i) => i) }],
     nodes,

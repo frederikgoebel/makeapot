@@ -161,6 +161,16 @@ export function PrintPanel() {
               hint="The nozzle moves up this far (limited by the build height), waits, and comes back"
               onChange={(pauseLift) => setPrint({ pauseLift })}
             />
+            <Slider
+              label={F.pauseLiftSpeed.label}
+              value={print.pauseLiftSpeed}
+              min={5}
+              max={200}
+              step={5}
+              unit="mm/s"
+              hint="How fast the nozzle moves up for the pause and back. The last 5 mm down to the print are always slow."
+              onChange={(pauseLiftSpeed) => setPrint({ pauseLiftSpeed })}
+            />
           </>
         )}
       </Section>

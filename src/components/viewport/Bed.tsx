@@ -65,20 +65,20 @@ export function Bed() {
   return (
     <group>
       <mesh position={[0, 0, -0.2]} geometry={geo.plate}>
-        <meshBasicMaterial color="#26211d" />
+        <meshBasicMaterial color="#202023" />
       </mesh>
       <lineSegments geometry={geo.lines}>
-        <lineBasicMaterial color="#302822" />
+        <lineBasicMaterial color="#2a2a2e" />
       </lineSegments>
       <lineLoop geometry={geo.floorRing}>
-        <lineBasicMaterial color="#8a6a55" />
+        <lineBasicMaterial color="#5b5b62" />
       </lineLoop>
       <lineLoop geometry={geo.topRing}>
-        <lineBasicMaterial color="#3d332c" />
+        <lineBasicMaterial color="#2e2e33" />
       </lineLoop>
       <BedRuler />
       <lineSegments geometry={geo.posts}>
-        <lineBasicMaterial color="#332a24" />
+        <lineBasicMaterial color="#2e2e33" />
       </lineSegments>
     </group>
   );

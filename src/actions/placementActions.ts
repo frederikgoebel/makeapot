@@ -48,7 +48,8 @@ export function startPlacing(id: string, image: boolean): void {
   if (!at) return;
   pending = { id, image, ...at };
   pauseHistory(true);
-  useUiStore.getState().setPaintTexture(id, image);
+  // without `image` it is a decal's own picture that is placed
+  useUiStore.getState().setPaintTexture(id, image, !image);
 }
 
 /** The pointer is over the model at this angle (degrees) and height (mm): preview it there. */

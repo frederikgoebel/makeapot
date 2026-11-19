@@ -4,48 +4,28 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--panel);
 }
-.left {
-  border-right: 1px solid var(--line);
-}
+.left,
 .right {
-  border-left: 1px solid var(--line);
+  border: 0;
 }
+/* folder tabs on the frame, above the panel (see ui/tabs.module.css) */
 .tabs {
   flex: none;
   display: flex;
-  gap: 2px;
-  padding: 8px 8px 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-bottom: 1px solid var(--line);
-}
-.tab,
-.tabOn {
-  flex: 1 1 auto;
-  padding: 8px 8px;
-  font-size: 12px;
-  white-space: nowrap;
-  color: var(--dim);
-  background: none;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  cursor: grab;
-  touch-action: none;
-}
-.tab:hover {
-  color: var(--text);
-}
-.tabOn {
-  color: var(--text);
-  font-weight: 600;
-  border-bottom-color: var(--accent);
+  align-items: flex-end;
+  min-width: 0;
 }
 .body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  background: var(--panel);
+  border-radius: var(--card-r);
+}
+/* the first tab is selected: it sits on the panel's corner, so that corner is square */
+.dock:has([role='tablist'] > :first-child[aria-selected='true']) > .body {
+  border-top-left-radius: 0;
 }
 .grip {
   position: absolute;
@@ -76,8 +56,8 @@
   min-width: 260px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
   overflow: hidden;
 }
 .floatTitle {
@@ -86,9 +66,9 @@
   align-items: center;
   justify-content: space-between;
   padding: 7px 8px 7px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--panel-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  background: var(--panel);
   border-bottom: 1px solid var(--line);
   cursor: grab;
   user-select: none;
@@ -155,7 +135,7 @@
 .zoneOn {
   color: var(--text);
   border-color: var(--accent);
-  background: rgba(232, 121, 74, 0.18);
+  background: rgba(120, 150, 166, 0.18);
 }
 .ghost {
   position: fixed;
@@ -167,22 +147,26 @@
   border: 1px solid var(--accent);
   border-radius: 8px;
   pointer-events: none;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow);
 }
 
 /* folding */
 .tabList {
-  flex: 1;
-  display: flex;
-  gap: 2px;
-  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  /* room for the selected tab's right-hand curve */
+  padding-right: var(--tab-r);
+}
+.tabList > button {
+  cursor: grab;
+  touch-action: none;
 }
 .foldBtn {
   flex: none;
   align-self: center;
-  width: 24px;
-  height: 24px;
-  margin-bottom: 4px;
+  width: 26px;
+  height: 26px;
+  margin: 0 2px 4px auto;
   padding: 0;
   font-size: 14px;
   line-height: 1;
@@ -195,10 +179,12 @@
 .foldBtn:hover,
 .foldBtn:focus-visible {
   color: var(--text);
-  background: var(--panel-2);
+  background: var(--panel);
 }
 .strip {
-  width: 32px;
+  background: var(--panel);
+  border-radius: var(--card-r);
+  width: 36px;
   align-items: center;
   gap: 6px;
   padding-top: 8px;
@@ -237,9 +223,13 @@
 }
 .floatFold:hover,
 .floatFold:focus-visible {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .chev {
   width: 10px;
   color: var(--dim);
+}
+.tabIcon {
+  display: inline-flex;
+  padding: 0 2px;
 }
