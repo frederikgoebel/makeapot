@@ -21,7 +21,7 @@ const REPEATS_V = [
 const LOCK_CLOSED = 'M5 7V5a3 3 0 0 1 6 0v2M4 7h8v6H4z';
 const LOCK_OPEN = 'M5 7V5a3 3 0 0 1 6 0M4 7h8v6H4z';
 
-/** Where a picture sits on the wall: decals and image masks share these controls. */
+/** Where a picture sits on the wall (image patterns of masks and Offset textures). */
 export function PlacementControls({
   value: p,
   onChange,
@@ -194,7 +194,7 @@ export function PlacementControls({
         max={20}
         step={0.5}
         unit="%"
-        hint="Softens the picture before it is used, in % of its size: hard edges become slopes (decals) or soft transitions (masks)."
+        hint="Softens the picture before it is used, in % of its size: hard edges become slopes (Offset) or soft transitions (masks)."
         onChange={(blur) => onChange({ blur })}
       />
     </>

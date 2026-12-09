@@ -12,6 +12,8 @@ export interface SliderProps {
   hint: string;
   /** text shown in the number box instead of the value (e.g. "mixed"); typing replaces it */
   display?: string;
+  /** greyed out and not editable (e.g. the value comes in on a wire) */
+  disabled?: boolean;
   onChange: (value: number) => void;
 }
 
@@ -27,6 +29,7 @@ export function Slider({
   unit,
   hint,
   display,
+  disabled,
   onChange,
 }: SliderProps) {
   const id = useId();
@@ -40,34 +43,38 @@ export function Slider({
   };
 
   return (
-    <div className={styles.row} title={hint}>
-      <label htmlFor={id} className={styles.label}>
-        {label}
-      </label>
-      <span className={styles.value}>
+    <div className={styles.wrap}>
+      <div className={styles.row} title={hint}>
+        <label htmlFor={id} className={styles.label}>
+          {label}
+        </label>
+        <span className={styles.value}>
+          <input
+            id={id}
+            className={styles.num}
+            type="number"
+            disabled={disabled}
+            step={step}
+            value={draft ?? (display !== undefined ? '' : show(value))}
+            placeholder={display}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+          <span className={styles.unit}>{unit}</span>
+        </span>
         <input
-          id={id}
-          className={styles.num}
-          type="number"
+          type="range"
+          disabled={disabled}
+          className={styles.range}
+          aria-label={label}
+          min={min}
+          max={max}
           step={step}
-          value={draft ?? (display !== undefined ? '' : show(value))}
-          placeholder={display}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          value={value}
+          onChange={(e) => onChange(parseFloat(e.target.value))}
         />
-        <span className={styles.unit}>{unit}</span>
-      </span>
-      <input
-        type="range"
-        className={styles.range}
-        aria-label={label}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
-      />
+      </div>
     </div>
   );
 }

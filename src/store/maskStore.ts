@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createMask, invertMask } from '../core/textures/mask';
+import { createPaint, type PaintDims } from '../core/textures/paint';
 import type { Mask } from '../core/types';
 
 /**
@@ -10,8 +11,13 @@ import type { Mask } from '../core/types';
 interface MaskState {
   masks: Record<string, Mask>;
   version: number;
-  /** Get the mask for a texture, creating it (filled with `fill`) when missing. */
-  ensure: (id: string, fill: number) => Mask;
+  /**
+   * Get the mask for a texture, creating it (filled with `fill`) when missing: a painted volume
+   * of `dims` (paint.ts), or an older unwrapped mask without them.
+   */
+  ensure: (id: string, fill: number, dims?: PaintDims) => Mask;
+  /** Replace one mask (an older unwrapped mask turned into a painted volume). */
+  put: (id: string, mask: Mask) => void;
   /** Back to "texture applies everywhere". */
   clear: (id: string) => void;
   invert: (id: string) => void;
@@ -23,10 +29,10 @@ interface MaskState {
 export const useMaskStore = create<MaskState>()((set, get) => ({
   masks: {},
   version: 0,
-  ensure: (id, fill) => {
+  ensure: (id, fill, dims) => {
     const existing = get().masks[id];
     if (existing) return existing;
-    const mask = createMask(fill);
+    const mask = dims ? createPaint(dims, fill) : createMask(fill);
     set((s) => ({ masks: { ...s.masks, [id]: mask } }));
     return mask;
   },
@@ -41,6 +47,7 @@ export const useMaskStore = create<MaskState>()((set, get) => ({
       masks: { ...s.masks, [id]: invertMask(s.masks[id] ?? createMask(255)) },
       version: s.version + 1,
     })),
+  put: (id, mask) => set((s) => ({ masks: { ...s.masks, [id]: mask }, version: s.version + 1 })),
   replaceAll: (masks) => set((s) => ({ masks, version: s.version + 1 })),
   commit: () => set((s) => ({ version: s.version + 1 })),
 }));

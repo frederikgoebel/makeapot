@@ -1,9 +1,11 @@
-import type { TextureLayer } from '../types';
+import type { MaskPattern, TextureLayer } from '../types';
 import { curveAt, curveFast, type CurvePoint } from './curve';
-import { blurredImage, sampleImage, sampleMask } from './mask';
-import { placedUV } from './placement';
+import { sampleMask } from './mask';
+import { paintAt, type PaintFrame } from './paint';
+import { DEFAULT_PLACEMENT, placedUV } from './placement';
 import { DEFAULT_PATTERN, patternMask } from './noise';
 import { leanLimit, reduceRing } from './overhangReduce';
+import { activeLayers, isGroup, textureTree, type TexNode } from './tree';
 
 export interface TexCtx {
   z: number;
@@ -18,14 +20,21 @@ export interface TexCtx {
   fadeIn: number;
   /** layer height, mm */
   lh: number;
-  /** angle around the vertical axis 0..1, and height / model height 0..1, for painted masks */
+  /** angle around the vertical axis 0..1, and height / model height 0..1, for patterns */
   u: number;
   v: number;
-  /** angle (rad, atan2) and distance of the base point around the layer's centre, for decals */
+  /** the point on the model's surface (mm) and the model's box, for painted masks */
+  px?: number;
+  py?: number;
+  pz?: number;
+  frame?: PaintFrame;
+  /** angle (rad, atan2) and distance of the base point around the layer's centre, for placed pictures */
   ang: number;
   rad: number;
   /** signed curvature of the contour here, 1/mm (convex +); only filled in for curvature masks */
   curv?: number;
+  /** spacing of the path points here, mm (pictures are averaged over a point's footprint) */
+  step?: number;
 }
 
 const TAU = Math.PI * 2;
@@ -57,7 +66,10 @@ function tri(phase: number): number {
   return 2 * Math.abs(2 * (phase - Math.floor(phase + 0.5))) - 1;
 }
 
-function heightMask(l: TextureLayer, z: number, H: number): number {
+/** A height range: from, solidFrom, solid, to (% of the printed height). */
+export type HeightRange = Pick<TextureLayer, 'from' | 'to' | 'solidFrom' | 'solid'>;
+
+export function heightMask(l: HeightRange, z: number, H: number): number {
   const zf = (l.from / 100) * H;
   const zt = (l.to / 100) * H;
   if (z < zf || z > zt) return 0;
@@ -72,11 +84,10 @@ function heightMask(l: TextureLayer, z: number, H: number): number {
 
 /** True when a texture uses a curvature mask, so callers know to compute the contour curvature. */
 export const needsCurvature = (layers: TextureLayer[]): boolean =>
-  layers.some(
+  activeLayers(layers).some(
     (l) =>
-      l.enabled &&
-      (l.maskPattern?.kind === 'curvature' ||
-        (l.type === 'offset' && l.pattern?.kind === 'curvature')),
+      l.maskPattern?.kind === 'curvature' ||
+      (l.type === 'offset' && l.pattern?.kind === 'curvature'),
   );
 
 /**
@@ -97,22 +108,27 @@ function maskValue(l: TextureLayer, c: TexCtx): number {
     const v = memo.get(l);
     if (v !== undefined) return v;
   }
-  let m = l.mask ? sampleMask(l.mask, c.u, c.v) : 1;
+  let m = !l.mask
+    ? 1
+    : c.frame
+      ? paintAt(l.mask, c.frame, c.px ?? 0, c.py ?? 0, c.pz ?? 0)
+      : sampleMask(l.mask, c.u, c.v);
   if (m > 0 && l.maskPattern) m *= patternMask(l.maskPattern, c, l.maskImage);
   memo.set(l, m);
   return m;
 }
 
-/** Decal value 0..1 at this point (image placed on the surface, in mm); -1 outside the picture. */
-function decalValue(l: TextureLayer, c: TexCtx): number {
-  if (!l.image) return -1;
-  const uv = placedUV(l, c.ang, c.rad, c.z);
-  if (!uv) return -1;
-  const g = sampleImage(blurredImage(l.image, l.blur), uv[0], uv[1]);
-  return l.invert ? 1 - g : g;
+/** Is this point outside an image pattern's picture (and its copies)? */
+function outsidePicture(p: MaskPattern, c: TexCtx): boolean {
+  return placedUV(p.place ?? DEFAULT_PLACEMENT, c.ang, c.rad, c.z) === null;
 }
 
-function blendInto(off: number, value: number, m: number, blend: TextureLayer['blend']): number {
+export function blendInto(
+  off: number,
+  value: number,
+  m: number,
+  blend: TextureLayer['blend'],
+): number {
   // 'clip' / 'clipOut' add, weighted by the layer above (already in m)
   if (blend === 'max') return off + (Math.max(off, value) - off) * m;
   if (blend === 'replace') return off + (value - off) * m;
@@ -210,29 +226,56 @@ export function resetTextureCache(): void {
 
 /** Total radial offset (mm, along the outward normal) from all non-twist layers.
  * Layers are applied in list order like image layers: each one blends onto the result so far,
- * weighted by its height range and its (painted, grayscale) mask.
+ * weighted by its height range and its (painted, grayscale) mask. A group works out its own
+ * stack the same way and blends the result in like one layer, weighted by its masks.
  */
 export function radialOffset(layers: TextureLayer[], c: TexCtx): number {
   const gate = fadeGate(c);
   if (gate === 0) return 0;
+  return stackOffset(textureTree(layers), c, gate) * gate;
+}
+
+function stackOffset(nodes: TexNode[], c: TexCtx, gate: number): number {
   let off = 0;
-  for (let i = 0; i < layers.length; i++) {
-    const l = layers[i];
-    if (!l.enabled || !isOffset(l)) continue;
-    const t = offsetTerms(l, c, gate);
-    if (!t) continue;
-    const value = t[0];
-    let m = t[1];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const l = n.l;
+    if (!l.enabled) continue;
+    let value: number;
+    let m: number;
+    if (n.kids) {
+      if (!movesWall(n)) continue;
+      m = maskValue(l, c);
+      if (m === 0) continue;
+      value = stackOffset(n.kids, c, gate);
+    } else {
+      if (!isOffset(l)) continue;
+      const t = offsetTerms(l, c, gate);
+      if (!t) continue;
+      value = t[0];
+      m = t[1];
+    }
     if (l.blend === 'clip' || l.blend === 'clipOut') {
-      m *= clipWeight(l, layers, i, c);
+      m *= clipWeight(nodes, i, c);
       if (m === 0) continue;
     }
     off = blendInto(off, value, m, l.blend);
   }
-  return off * gate;
+  return off;
 }
 
-const fadeGate = (c: TexCtx) =>
+/** Does anything switched on in this group push the wall in or out? */
+const movesCache = new WeakMap<TexNode, boolean>();
+function movesWall(n: TexNode): boolean {
+  let v = movesCache.get(n);
+  if (v === undefined) {
+    v = (n.kids ?? []).some((k) => k.l.enabled && (k.kids ? movesWall(k) : isOffset(k.l)));
+    movesCache.set(n, v);
+  }
+  return v;
+}
+
+export const fadeGate = (c: TexCtx) =>
   c.fadeIn > 0 ? smooth((c.z - c.zStart) / c.fadeIn) : c.z >= c.zStart ? 1 : 0;
 
 /**
@@ -240,18 +283,22 @@ const fadeGate = (c: TexCtx) =>
  * reduce overhangs, which needs whole rings: see ringOffsets).
  */
 const isOffset = (l: TextureLayer) =>
-  l.type !== 'twist' && l.type !== 'blobs' && l.type !== 'flow' && l.type !== 'reduce';
+  l.type !== 'twist' &&
+  l.type !== 'blobs' &&
+  l.type !== 'flow' &&
+  l.type !== 'reduce' &&
+  !isGroup(l);
 
 /** True when an enabled "Reduce overhangs" layer is in the stack (the wall then goes ring by ring). */
 export const hasReducer = (layers: TextureLayer[]): boolean =>
-  layers.some((l) => l.enabled && l.type === 'reduce');
+  activeLayers(layers).some((l) => l.type === 'reduce');
 
 /** What "Reduce overhangs" layers remember of the previous ring (see ringOffsets). */
 export interface ReduceState {
   /** base points of the previous ring (x0, y0, x1, y1 ...) */
   base: Float64Array | null;
-  /** per reducer layer: the offsets of the previous ring right after it (mm, corrected) */
-  stages: Map<TextureLayer, Float64Array>;
+  /** per reducer (layer or node): the offsets of the previous ring right after it (mm, corrected) */
+  stages: Map<object, Float64Array>;
 }
 export const newReduceState = (): ReduceState => ({ base: null, stages: new Map() });
 
@@ -290,51 +337,68 @@ export function ringOffsets(
   if (pb && pb.length === 2 * n)
     for (let k = 0; k < n; k++)
       baseOut[k] = (bx[k] - pb[2 * k]) * nx[k] + (by[k] - pb[2 * k + 1]) * ny[k];
-  const off = new Float64Array(n);
-  for (let i = 0; i < layers.length; i++) {
-    const l = layers[i];
-    if (!l.enabled) continue;
-    if (l.type === 'reduce') {
-      const prev = state.stages.get(l);
-      const lim = leanLimit(l.ohAngle ?? 35, dz);
-      const out = new Float64Array(n).fill(NaN);
-      const maxOut = new Float64Array(n);
-      const maxIn = new Float64Array(n);
-      const weight = new Float64Array(n);
+  /** one level of the stack (the top, or a group's contents): its offsets */
+  const stack = (nodes: TexNode[]): Float64Array => {
+    const off = new Float64Array(n);
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const l = node.l;
+      if (!l.enabled) continue;
+      if (node.kids) {
+        const inner = stack(node.kids);
+        const clip = l.blend === 'clip' || l.blend === 'clipOut';
+        for (let k = 0; k < n; k++) {
+          if (gate[k] === 0) continue;
+          let m = maskValue(l, ctx[k]);
+          if (m > 0 && clip) m *= clipWeight(nodes, i, ctx[k]);
+          if (m > 0) off[k] = blendInto(off[k], inner[k], m, l.blend);
+        }
+        continue;
+      }
+      if (l.type === 'reduce') {
+        const prev = state.stages.get(l);
+        const lim = leanLimit(l.ohAngle ?? 35, dz);
+        const out = new Float64Array(n).fill(NaN);
+        const maxOut = new Float64Array(n);
+        const maxIn = new Float64Array(n);
+        const weight = new Float64Array(n);
+        for (let k = 0; k < n; k++) {
+          if (prev && prev.length === n && !Number.isNaN(baseOut[k]))
+            out[k] = baseOut[k] + off[k] * gate[k] - prev[k];
+          maxOut[k] = Math.max(lim, baseOut[k] || 0);
+          maxIn[k] = Math.max(lim, -(baseOut[k] || 0));
+          if (gate[k] > 0) weight[k] = gate[k] * layerStrength(nodes, i, ctx[k]);
+        }
+        const corr = reduceRing(out, maxOut, maxIn, weight, step, {
+          angle: l.ohAngle ?? 35,
+          strength: l.amplitude / 100,
+          smooth: l.ohSmooth ?? 20,
+          inward: !!l.ohInward,
+        });
+        const stage = new Float64Array(n);
+        for (let k = 0; k < n; k++) {
+          if (gate[k] > 0) off[k] += corr[k] / gate[k];
+          stage[k] = off[k] * gate[k];
+        }
+        state.stages.set(l, stage);
+        continue;
+      }
+      if (!isOffset(l)) continue;
       for (let k = 0; k < n; k++) {
-        if (prev && prev.length === n && !Number.isNaN(baseOut[k]))
-          out[k] = baseOut[k] + off[k] * gate[k] - prev[k];
-        maxOut[k] = Math.max(lim, baseOut[k] || 0);
-        maxIn[k] = Math.max(lim, -(baseOut[k] || 0));
-        if (gate[k] > 0) weight[k] = gate[k] * layerStrength(layers, i, ctx[k]);
+        if (gate[k] === 0) continue;
+        const t = offsetTerms(l, ctx[k], gate[k]);
+        if (!t) continue;
+        let m = t[1];
+        if (l.blend === 'clip' || l.blend === 'clipOut') {
+          m *= clipWeight(nodes, i, ctx[k]);
+          if (m === 0) continue;
+        }
+        off[k] = blendInto(off[k], t[0], m, l.blend);
       }
-      const corr = reduceRing(out, maxOut, maxIn, weight, step, {
-        angle: l.ohAngle ?? 35,
-        strength: l.amplitude / 100,
-        smooth: l.ohSmooth ?? 20,
-        inward: !!l.ohInward,
-      });
-      const stage = new Float64Array(n);
-      for (let k = 0; k < n; k++) {
-        if (gate[k] > 0) off[k] += corr[k] / gate[k];
-        stage[k] = off[k] * gate[k];
-      }
-      state.stages.set(l, stage);
-      continue;
     }
-    if (!isOffset(l)) continue;
-    for (let k = 0; k < n; k++) {
-      if (gate[k] === 0) continue;
-      const t = offsetTerms(l, ctx[k], gate[k]);
-      if (!t) continue;
-      let m = t[1];
-      if (l.blend === 'clip' || l.blend === 'clipOut') {
-        m *= clipWeight(l, layers, i, ctx[k]);
-        if (m === 0) continue;
-      }
-      off[k] = blendInto(off[k], t[0], m, l.blend);
-    }
-  }
+    return off;
+  };
+  const off = stack(textureTree(layers));
   const base = new Float64Array(2 * n);
   for (let k = 0; k < n; k++) {
     base[2 * k] = bx[k];
@@ -349,7 +413,15 @@ export function ringOffsets(
  * One offset layer at a point: its offset in mm and its weight (height range x masks; for an
  * outdent judged at the outdent's centre). Null where it does nothing.
  */
-function offsetTerms(l: TextureLayer, c: TexCtx, gate: number): [number, number] | null {
+export function offsetTerms(
+  l: TextureLayer,
+  c: TexCtx,
+  gate: number,
+  /** the layer's mask at a point (default: its painted mask and mask pattern) */
+  mask: (c: TexCtx) => number = (cc) => maskValue(l, cc),
+  /** the mask changes from point to point within an outdent (curvature): no per-outdent cache */
+  perPointMask = l.maskPattern?.kind === 'curvature',
+): [number, number] | null {
   if (l.type === 'ledge') {
     // an outdent is one piece: the height range, the fade-in and the mask are taken at its
     // middle, so the whole outdent gets the same strength instead of being cut up by them
@@ -357,13 +429,13 @@ function offsetTerms(l: TextureLayer, c: TexCtx, gate: number): [number, number]
     if (!cell || cell.value === 0) return null;
     // the same for every point of the outdent: worked out once per outdent (except for a
     // curvature mask, which looks at the point's own contour)
-    const perPoint = l.maskPattern?.kind === 'curvature';
+    const perPoint = perPointMask;
     let cells = perPoint ? undefined : cellCache.get(l);
     let mg = cells?.get(cell.cell);
     if (mg === undefined) {
       const cc = atOutdentCentre(c, cell.zc, cell.du);
       mg = heightMask(l, cc.z, cc.H);
-      if (mg !== 0) mg *= maskValue(l, cc);
+      if (mg !== 0) mg *= mask(cc);
       if (mg !== 0) mg *= fadeGate({ ...c, z: cc.z });
       if (!perPoint) {
         if (!cells) cellCache.set(l, (cells = new Map()));
@@ -375,7 +447,7 @@ function offsetTerms(l: TextureLayer, c: TexCtx, gate: number): [number, number]
   }
   let m = heightMask(l, c.z, c.H);
   if (m === 0) return null;
-  m *= maskValue(l, c);
+  m *= mask(c);
   if (m === 0) return null;
   if (l.type === 'sling') {
     const value = l.amplitude * slingValue(l, c);
@@ -396,34 +468,52 @@ function offsetTerms(l: TextureLayer, c: TexCtx, gate: number): [number, number]
     case 'ribs':
       v = 2 * Math.sqrt(Math.abs(Math.sin(Math.PI * phase))) - 1;
       break;
-    case 'decal':
-      v = decalValue(l, c);
-      if (v < 0) return null;
-      break;
-    case 'offset':
+    case 'offset': {
       // the pattern 0..1 itself is the offset: out by the strength (in, when negative);
-      // an image pattern without a picture yet does nothing
-      if (l.pattern?.kind === 'image' && !l.patternImage) return null;
+      // an image pattern without a picture yet does nothing, nor does it outside the picture
+      // (so it also does not replace or cap what is below it there)
+      const p = l.pattern ?? DEFAULT_PATTERN;
+      if (p.kind === 'image' && (!l.patternImage || outsidePicture(p, c))) return null;
       v = patternMask(
-        l.pattern ?? DEFAULT_PATTERN,
-        { ang: c.ang, rad: c.rad, z: c.z, H: c.H, u: c.u, v: c.v, curv: c.curv },
+        p,
+        {
+          ang: c.ang,
+          rad: c.rad,
+          z: c.z,
+          H: c.H,
+          u: c.u,
+          v: c.v,
+          curv: c.curv,
+          step: c.step,
+          lh: c.lh,
+        },
         l.patternImage,
       );
       break;
+    }
   }
   return [l.amplitude * v, m];
 }
 
 /**
- * How much layer i is "there" at this point, 0..1: for a layer that pushes the wall, its
- * offset relative to its full amplitude times its weight; for blobs and flow their height range
- * and masks; for a twist its height range. A layer set to "mask by layer above" is itself only
- * there where the layer above it is.
+ * How much layer i (of one level of the stack) is "there" at this point, 0..1: for a layer that
+ * pushes the wall, its offset relative to its full amplitude times its weight; for blobs and
+ * flow their height range and masks; for a twist its height range; for a group its masks times
+ * the strongest of its contents. A layer set to "mask by layer above" is itself only there
+ * where the layer above it is.
  */
-function layerStrength(layers: TextureLayer[], i: number, c: TexCtx): number {
-  const l = layers[i];
+function layerStrength(nodes: TexNode[], i: number, c: TexCtx): number {
+  const { l, kids } = nodes[i];
   let st: number;
-  if (l.type === 'twist') st = heightMask(l, c.z, c.H);
+  if (kids) {
+    st = maskValue(l, c);
+    if (st > 0) {
+      let best = 0;
+      for (let j = 0; j < kids.length && best < 1; j++)
+        if (kids[j].l.enabled) best = Math.max(best, layerStrength(kids, j, c));
+      st *= best;
+    }
+  } else if (l.type === 'twist') st = heightMask(l, c.z, c.H);
   else if (l.type === 'blobs' || l.type === 'flow' || l.type === 'reduce') {
     st = heightMask(l, c.z, c.H);
     if (st > 0) st *= maskValue(l, c);
@@ -432,37 +522,67 @@ function layerStrength(layers: TextureLayer[], i: number, c: TexCtx): number {
     const t = offsetTerms(l, c, gate);
     st = t && l.amplitude !== 0 ? Math.min(1, Math.abs(t[0] / l.amplitude)) * Math.min(1, t[1]) : 0;
   }
-  if (st > 0) st *= clipWeight(l, layers, i, c);
+  if (st > 0) st *= clipWeight(nodes, i, c);
   return st;
 }
 
 /**
- * How much a layer is let through by the layer above: 'clip' only where that one applies,
- * 'clipOut' only where it does not; 1 for the other blend modes.
+ * How much a layer is let through by the layer above it (in the same group): 'clip' only where
+ * that one applies, 'clipOut' only where it does not; 1 for the other blend modes.
  */
-function clipWeight(l: TextureLayer, layers: TextureLayer[], i: number, c: TexCtx): number {
-  if (l.blend === 'clip') return strengthAbove(layers, i, c);
-  if (l.blend === 'clipOut') return 1 - strengthAbove(layers, i, c);
+function clipWeight(nodes: TexNode[], i: number, c: TexCtx): number {
+  const b = nodes[i].l.blend;
+  if (b === 'clip') return strengthAbove(nodes, i, c);
+  if (b === 'clipOut') return 1 - strengthAbove(nodes, i, c);
   return 1;
 }
 
-/** Strength of the nearest enabled layer above layer i (earlier in the list); 0 if none. */
-function strengthAbove(layers: TextureLayer[], i: number, c: TexCtx): number {
-  for (let j = i - 1; j >= 0; j--) if (layers[j].enabled) return layerStrength(layers, j, c);
+/** Strength of the nearest enabled layer above layer i (earlier, same level); 0 if none. */
+function strengthAbove(nodes: TexNode[], i: number, c: TexCtx): number {
+  for (let j = i - 1; j >= 0; j--) if (nodes[j].l.enabled) return layerStrength(nodes, j, c);
   return 0;
+}
+
+/** One twist layer's angle at height z, degrees (eases in over its height range). */
+export function twistOf(l: TextureLayer, z: number, H: number): number {
+  const zf = (l.from / 100) * H;
+  const zt = (l.to / 100) * H;
+  const f = zt > zf ? Math.min(1, Math.max(0, (z - zf) / (zt - zf))) : 0;
+  return l.amplitude * smooth(f);
 }
 
 /** Twist angle in radians at height z. */
 export function twistAngle(layers: TextureLayer[], z: number, H: number): number {
   let a = 0;
-  for (const l of layers) {
-    if (!l.enabled || l.type !== 'twist') continue;
-    const zf = (l.from / 100) * H;
-    const zt = (l.to / 100) * H;
-    const f = zt > zf ? Math.min(1, Math.max(0, (z - zf) / (zt - zf))) : 0;
-    a += ((l.amplitude * Math.PI) / 180) * smooth(f);
+  for (const l of activeLayers(layers)) {
+    if (l.type !== 'twist') continue;
+    a += (twistOf(l, z, H) * Math.PI) / 180;
   }
   return a;
+}
+
+/**
+ * One blob layer's seconds to stand still at this point, given its weight m (height range, fades,
+ * masks): 0 except at the first point past each blob position.
+ */
+export function blobOf(l: TextureLayer, c: TexCtx, m: number, layerHeight: number, dt: number) {
+  if (l.count < 1 || l.amplitude <= 0 || l.amplitude * m < 0.02) return 0;
+  const every = l.wavelength > 0 ? Math.max(1, Math.round(l.wavelength / layerHeight)) : 1;
+  const layer = Math.floor(c.z / layerHeight + 1e-6);
+  if (layer % every !== 0) return 0;
+  const off = 0.5 * ((layer / every) % 2);
+  return Math.floor(l.count * c.t + off) !== Math.floor(l.count * (c.t - dt) + off)
+    ? l.amplitude * m
+    : 0;
+}
+
+/** One flow layer's change of the extrusion at this point, % (times its weight m). */
+export function flowOf(l: TextureLayer, c: TexCtx, m: number): number {
+  const wavy = l.count > 0 || l.wavelength > 0;
+  const v = wavy
+    ? Math.sin(TAU * (l.count * c.t + (l.wavelength > 0 ? c.z / l.wavelength : 0)))
+    : 1;
+  return l.amplitude * v * m;
 }
 
 /**
@@ -481,29 +601,34 @@ export function dwellSeconds(
   if (c.z < c.zStart) return 0;
   const gate = c.fadeIn > 0 ? smooth((c.z - c.zStart) / c.fadeIn) : 1;
   let total = 0;
-  for (let i = 0; i < layers.length; i++) {
-    const l = layers[i];
-    if (!l.enabled || l.type !== 'blobs' || l.count < 1 || l.amplitude <= 0) continue;
-    // the dwell time scales with everything that fades the effect: the height range and its
-    // soft edges, the start fade-in, and the painted mask (a half-painted spot gets half the dwell)
-    let m = heightMask(l, c.z, c.H) * gate;
-    m *= maskValue(l, c);
-    if (m > 0) m *= clipWeight(l, layers, i, c);
-    if (l.amplitude * m < 0.02) continue;
-    const every = l.wavelength > 0 ? Math.max(1, Math.round(l.wavelength / layerHeight)) : 1;
-    const layer = Math.floor(c.z / layerHeight + 1e-6);
-    if (layer % every !== 0) continue;
-    const off = 0.5 * ((layer / every) % 2);
-    if (Math.floor(l.count * c.t + off) !== Math.floor(l.count * (c.t - dt) + off))
-      total += l.amplitude * m;
-  }
+  // `mult`: the masks of the groups around this level
+  const walk = (nodes: TexNode[], mult: number) => {
+    for (let i = 0; i < nodes.length; i++) {
+      const { l, kids } = nodes[i];
+      if (!l.enabled) continue;
+      if (kids) {
+        let m = maskValue(l, c);
+        if (m > 0) m *= clipWeight(nodes, i, c);
+        if (m > 0) walk(kids, mult * m);
+        continue;
+      }
+      if (l.type !== 'blobs' || l.count < 1 || l.amplitude <= 0) continue;
+      // the dwell time scales with everything that fades the effect: the height range and its
+      // soft edges, the start fade-in, and the painted mask (a half-painted spot gets half the dwell)
+      let m = heightMask(l, c.z, c.H) * gate * mult;
+      m *= maskValue(l, c);
+      if (m > 0) m *= clipWeight(nodes, i, c);
+      total += blobOf(l, c, m, layerHeight, dt);
+    }
+  };
+  walk(textureTree(layers), 1);
   return total;
 }
 
 /** How far the nozzle rises (mm) while standing still extruding a blob. */
 export function blobLift(layers: TextureLayer[]): number {
   let lift = 0;
-  for (const l of layers) if (l.enabled && l.type === 'blobs') lift = Math.max(lift, l.lift ?? 0);
+  for (const l of activeLayers(layers)) if (l.type === 'blobs') lift = Math.max(lift, l.lift ?? 0);
   return lift;
 }
 
@@ -516,23 +641,29 @@ export function flowFactor(layers: TextureLayer[], c: TexCtx): number {
   if (c.z < c.zStart) return 1;
   const gate = c.fadeIn > 0 ? smooth((c.z - c.zStart) / c.fadeIn) : 1;
   let f = 1;
-  for (let i = 0; i < layers.length; i++) {
-    const l = layers[i];
-    if (!l.enabled || l.type !== 'flow' || l.amplitude === 0) continue;
-    let m = heightMask(l, c.z, c.H) * gate;
-    if (m === 0) continue;
-    m *= maskValue(l, c);
-    if (m > 0) m *= clipWeight(l, layers, i, c);
-    if (m === 0) continue;
-    const wavy = l.count > 0 || l.wavelength > 0;
-    const v = wavy
-      ? Math.sin(TAU * (l.count * c.t + (l.wavelength > 0 ? c.z / l.wavelength : 0)))
-      : 1;
-    f += (l.amplitude / 100) * v * m;
-  }
+  const walk = (nodes: TexNode[], mult: number) => {
+    for (let i = 0; i < nodes.length; i++) {
+      const { l, kids } = nodes[i];
+      if (!l.enabled) continue;
+      if (kids) {
+        let m = maskValue(l, c);
+        if (m > 0) m *= clipWeight(nodes, i, c);
+        if (m > 0) walk(kids, mult * m);
+        continue;
+      }
+      if (l.type !== 'flow' || l.amplitude === 0) continue;
+      let m = heightMask(l, c.z, c.H) * gate * mult;
+      if (m === 0) continue;
+      m *= maskValue(l, c);
+      if (m > 0) m *= clipWeight(nodes, i, c);
+      if (m === 0) continue;
+      f += flowOf(l, c, m) / 100;
+    }
+  };
+  walk(textureTree(layers), 1);
   return Math.max(0.05, f);
 }
 
 /** True when any enabled layer changes the extrusion rate. */
 export const hasFlow = (layers: TextureLayer[]): boolean =>
-  layers.some((l) => l.enabled && l.type === 'flow' && l.amplitude !== 0);
+  activeLayers(layers).some((l) => l.type === 'flow' && l.amplitude !== 0);

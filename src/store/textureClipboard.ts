@@ -1,12 +1,12 @@
 import { create } from 'zustand';
 import type { Mask, TextureLayer } from '../core/types';
 
-/** A texture with the pictures that belong to it (painted mask, decal, mask picture). */
+/** A texture with the pictures that belong to it (painted mask, mask picture, pattern picture). */
 export interface TextureCopy {
   layer: TextureLayer;
   mask: Mask | null;
-  image: Mask | null;
   maskImage: Mask | null;
+  patternImage: Mask | null;
 }
 
 /** What "Copy" / "Copy stack" took: kept while the app is open, so it can be pasted into another project. */

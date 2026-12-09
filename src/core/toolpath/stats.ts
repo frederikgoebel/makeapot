@@ -1,4 +1,10 @@
-import { FEATURE_TRAVEL, FEATURE_WALL, type SliceSettings, type ToolpathStats } from '../types';
+import {
+  FEATURE_TRAVEL,
+  FEATURE_WIPE,
+  FEATURE_WALL,
+  type SliceSettings,
+  type ToolpathStats,
+} from '../types';
 import { beadArea, nominalWidth } from './bead';
 import type { PathBuilder } from './PathBuilder';
 
@@ -44,6 +50,16 @@ export function computeStats(
       volMm3 += s.extrusionRate * dwell[i];
     }
     if (i === 0) continue;
+    if (feature[i] === FEATURE_WIPE) {
+      // the seam blend: at print speed, no clay
+      timeS +=
+        Math.hypot(
+          xyz[3 * i] - xyz[3 * i - 3],
+          xyz[3 * i + 1] - xyz[3 * i - 2],
+          xyz[3 * i + 2] - xyz[3 * i - 1],
+        ) / speed[i];
+      continue;
+    }
     if (feature[i] === FEATURE_TRAVEL) {
       timeS +=
         Math.hypot(

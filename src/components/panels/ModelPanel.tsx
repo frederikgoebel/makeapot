@@ -26,7 +26,7 @@ export function ModelPanel() {
       />
       <Toggle
         label="Scale textures with the model"
-        title="Changing the scale also scales the textures: their depth, wavelength, feature sizes, and where and how big decals and pictures are, so the model keeps its look. Off: textures keep their sizes in mm."
+        title="Changing the scale also scales the textures: their depth, wavelength, feature sizes, and where and how big pictures are, so the model keeps its look. Off: textures keep their sizes in mm."
         checked={print.scaleTextures}
         onChange={(scaleTextures) => setPrint({ scaleTextures })}
       />

@@ -126,3 +126,12 @@ a.license:hover {
 a.license:hover {
   color: var(--accent-ink);
 }
+
+.theme {
+  margin: 10px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}

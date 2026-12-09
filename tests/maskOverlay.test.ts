@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { lathe } from '../src/core/samples';
 import { MASK_H as PAINT_H, MASK_W as PAINT_W } from '../src/core/textures/mask';
 import {
-  effectiveMask,
+  effectiveVolume,
   OVERLAY_H as MASK_H,
   OVERLAY_W as MASK_W,
   patternTexture,
 } from '../src/core/textures/maskOverlay';
 import { DEFAULT_PATTERN } from '../src/core/textures/noise';
+import { paintCoords, samplePaint, shellFor } from '../src/core/textures/paint';
 import { newTexture } from '../src/domain/print';
 import { testSettings } from './helpers';
 import { plusPrism } from './floor.test';
@@ -49,15 +50,23 @@ describe('masks shown on the model', () => {
     expect(max(tex) - min(tex)).toBeGreaterThan(120);
   });
 
-  it('multiplies the painted mask with the pattern', () => {
+  it('multiplies the painted mask with the pattern, next to the surface', () => {
     const mesh = lathe(() => 30, 60, 10, 96);
     const painted = { width: PAINT_W, height: PAINT_H, data: new Uint8Array(PAINT_W * PAINT_H) };
-    painted.data.fill(255, 0, (PAINT_W * PAINT_H) / 2); // lower half painted
+    painted.data.fill(255, 0, (PAINT_W * PAINT_H) / 2); // lower half painted (an older mask)
     const t = { ...newTexture('wave'), maskPattern: DEFAULT_PATTERN };
-    const eff = effectiveMask(mesh, testSettings(), t, painted, null);
+    const eff = effectiveVolume(mesh, testSettings(), t, painted, null);
     const pat = patternTexture(mesh, testSettings(), DEFAULT_PATTERN, null);
-    expect(max(eff.subarray((MASK_W * MASK_H) / 2 + MASK_W))).toBe(0);
-    const i = 10 * MASK_W + 30;
-    expect(Math.abs(eff[i] - pat[i])).toBeLessThanOrEqual(1);
+    const { dims, frame } = shellFor(mesh);
+    const vol = { width: dims.nx, height: dims.ny, depth: dims.nz, data: eff };
+    const read = (x: number, y: number, z: number) =>
+      samplePaint(vol, ...paintCoords(frame, x, y, z));
+    expect(read(30, 0, 50)).toBe(0); // upper half: not painted
+    // lower half: the pattern there (+x: angle 0)
+    const u = 0.5;
+    const pv = pat[Math.floor(0.25 * MASK_H) * MASK_W + Math.floor(u * MASK_W)] / 255;
+    expect(Math.abs(read(30, 0, 15) - pv)).toBeLessThan(0.2);
+    // inside the solid, away from the surface, nothing is filled in
+    expect(read(0, 0, 15)).toBe(0);
   });
 });

@@ -45,6 +45,11 @@ export function Section({
   );
 }
 
+/** The content of a panel that holds a single card: no header to fold, just the body. */
+export function PanelBody({ children }: { children: ReactNode }) {
+  return <div className={styles.panelBody}>{children}</div>;
+}
+
 export function SelectField<T extends string>({
   label,
   value,

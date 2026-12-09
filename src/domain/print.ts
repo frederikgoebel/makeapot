@@ -12,7 +12,7 @@ import type {
 /** Settings that belong to one print rather than to a machine, nozzle or clay. */
 export interface PrintSettings {
   scalePct: number;
-  /** changing the scale scales the textures' sizes with it (depth, wavelength, decal size ...) */
+  /** changing the scale scales the textures' sizes with it (depth, wavelength, picture size ...) */
   scaleTextures: boolean;
   rotX: number;
   rotY: number;
@@ -34,6 +34,9 @@ export interface PrintSettings {
   topLineAngle: number;
   topSpacingPct: number;
   topAbove: boolean;
+  /** Standard layers: after a closed loop, go over its start again without clay while rising (mm along the loop, 0 = off; mm up) */
+  seamBlend: number;
+  seamBlendLift: number;
   /** mm the nozzle rises on travel moves */
   floorLayers: number;
   floorSpacingPct: number;
@@ -78,6 +81,8 @@ export const DEFAULT_PRINT: PrintSettings = {
   topLineAngle: 45,
   topSpacingPct: 100,
   topAbove: false,
+  seamBlend: 0,
+  seamBlendLift: 2,
   floorLayers: 2,
   floorSpacingPct: 140,
   floorPattern: 'spiral',
@@ -125,9 +130,9 @@ export const TEXTURE_NAMES: Record<TextureType, string> = {
   ledge: 'Outdents',
   sling: 'Slings',
   flow: 'Flow',
-  decal: 'Decal',
   offset: 'Offset',
   reduce: 'Reduce overhangs',
+  group: 'Group',
 };
 
 /** Outdent presets: out layer by layer, then back in slowly or in one go (bridging the gap). */
@@ -173,12 +178,7 @@ export function newTexture(type: TextureType): TextureLayer {
     solidFrom: 0,
     solid: 100,
     blend: 'add',
-    angle: 0,
-    zc: 60,
     width: 60,
-    hgt: 60,
-    rot: 0,
-    invert: false,
   };
   switch (type) {
     case 'fuzzy':
@@ -191,8 +191,6 @@ export function newTexture(type: TextureType): TextureLayer {
       return { ...base, amplitude: 1, count: 24 };
     case 'twist':
       return { ...base, amplitude: 90, count: 0 };
-    case 'decal':
-      return { ...base, amplitude: 1.5 };
     case 'offset':
       return { ...base, amplitude: 2, pattern: { ...DEFAULT_PATTERN } };
     case 'blobs':
@@ -215,6 +213,8 @@ export function newTexture(type: TextureType): TextureLayer {
       return { ...base, amplitude: 40, count: 0, wavelength: 0 };
     case 'reduce':
       return { ...base, amplitude: 100, count: 0, ohAngle: 35, ohSmooth: 20, ohInward: true };
+    case 'group':
+      return { ...base, name: 'Group', amplitude: 0, count: 0 };
     case 'sling':
       return {
         ...base,

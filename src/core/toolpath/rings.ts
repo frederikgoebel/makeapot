@@ -4,6 +4,7 @@ import { sliceLayersFlagged, type FlaggedLoop } from '../geometry/slice';
 import type { SliceSettings } from '../types';
 import { pointsFor, sampleStep } from './sampling';
 import { leanLimit, reduceRing } from '../textures/overhangReduce';
+import { paintFrame, type PaintFrame } from '../textures/paint';
 
 /** One layer's outer contour, resampled to N points starting at the seam. */
 export interface Ring {
@@ -25,6 +26,8 @@ export interface RingSet {
   layers: number;
   /** model height in mm */
   zmax: number;
+  /** the model's box, for painted masks */
+  frame: PaintFrame;
   warnings: string[];
   /** every sliced loop per layer (outer contours and holes), for the standard layer mode */
   loops: FlaggedLoop[][];
@@ -143,7 +146,15 @@ export function buildRings(pos: Float32Array, s: SliceSettings): RingSet {
     };
   });
   if (s.ohReduce) reduceModelOverhangs(rings, N, h, s);
-  return { rings, N, layers: L, zmax, warnings, loops: sliced.slice(0, L) };
+  return {
+    rings,
+    N,
+    layers: L,
+    zmax,
+    frame: paintFrame(pos),
+    warnings,
+    loops: sliced.slice(0, L),
+  };
 }
 
 /**

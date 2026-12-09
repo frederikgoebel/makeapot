@@ -24,12 +24,17 @@ import { redo, startHistory, undo } from './store/historyStore';
 import { useSliceStore } from './store/sliceStore';
 import { useUnitsStore } from './store/unitsStore';
 import { useUiStore } from './store/uiStore';
+import { prepareShell } from './core/worker/prepareShell';
 
 export default function App() {
   const mesh = useMesh();
   const settings = useSliceSettings();
   useSlicer(mesh, settings);
   useEffect(() => useMeshStore.setState({ mesh }), [mesh]);
+  // the paint shell (painting, "Show masks") is worked out in the background right away
+  useEffect(() => {
+    if (mesh) prepareShell(mesh);
+  }, [mesh]);
 
   const modelError = useModelStore((s) => s.error);
   const busy = useSliceStore((s) => s.status === 'busy');
@@ -89,23 +94,27 @@ export default function App() {
       <TopBar />
       <div className={styles.layout}>
         <Dock side="left" />
-        <main className={styles.main}>
-          <div className={styles.viewport}>
-            <Viewport mesh={mesh} />
-          </div>
-          <ViewBar />
-          <StatsCard />
-          {busy && <div className={styles.badge}>Slicing…</div>}
-          {modelError && (
-            <div className={`${styles.card} ${styles.warn} ${styles.bad}`}>{modelError}</div>
-          )}
-          {!mesh && !unitsPending && <Welcome />}
-          <UnitsDialog />
-          <ProjectProfilesDialog />
-          <ConfirmDialog />
-          <ExportDialog />
-          <LayerBar />
-        </main>
+        {/* the view, and the bottom dock under it (between the side docks) */}
+        <div className={styles.center}>
+          <main className={styles.main}>
+            <div className={styles.viewport}>
+              <Viewport mesh={mesh} />
+            </div>
+            <ViewBar />
+            <StatsCard />
+            {busy && <div className={styles.badge}>Slicing…</div>}
+            {modelError && (
+              <div className={`${styles.card} ${styles.warn} ${styles.bad}`}>{modelError}</div>
+            )}
+            {!mesh && !unitsPending && <Welcome />}
+            <UnitsDialog />
+            <ProjectProfilesDialog />
+            <ConfirmDialog />
+            <ExportDialog />
+            <LayerBar />
+          </main>
+          <Dock side="bottom" />
+        </div>
         <Dock side="right" />
       </div>
       <FloatingLayer />

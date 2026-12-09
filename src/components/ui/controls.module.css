@@ -73,13 +73,22 @@
 .sectionBody {
   padding: 0 14px 14px;
 }
+.panelBody {
+  padding: 14px;
+}
 
 .field {
   display: grid;
-  grid-template-columns: 90px 1fr;
-  gap: 8px;
+  /* label left, the dropdown right at the width of its choices (never wider than the row) */
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 14px;
   align-items: center;
-  margin: 10px 0 2px;
+  margin: 12px 0 2px;
+}
+.field select {
+  width: auto;
+  max-width: 100%;
+  min-width: 110px;
 }
 .field label {
   color: var(--dim);

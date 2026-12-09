@@ -1,5 +1,6 @@
 import type { ShapeSection } from '../core/shape/shape';
 import { OFFSET_PATTERN_KINDS } from '../core/textures/noise';
+import { unpackMask } from '../core/textures/paint';
 import type { PatternKind, TextureType } from '../core/types';
 import type { Change, Description, Doc } from '../domain/history';
 import { TEXTURE_NAMES } from '../domain/print';
@@ -37,8 +38,9 @@ const KIND_NAMES: Record<ProfileKind, string> = {
 const PROFILE_DEFS = { printer: PRINTER_FIELDS, nozzle: NOZZLE_FIELDS, clay: CLAY_FIELDS } as const;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const meanOf = (a?: unknown) => {
-  if (!(a instanceof Uint8Array) || a.length === 0) return 0;
+const meanOf = (packed?: unknown) => {
+  const a = packed instanceof Uint8Array ? unpackMask(packed)?.data : undefined;
+  if (!a || a.length === 0) return 0;
   let s = 0;
   for (let i = 0; i < a.length; i++) s += a[i];
   return s / a.length;
@@ -98,6 +100,14 @@ function describeTexture(
       detail = a === b ? 'edited' : `${a} → ${b}`;
       break;
     }
+    case 'parent':
+      label = 'Group';
+      detail = c.after ? 'moved into a group' : 'moved out of its group';
+      break;
+    case 'name':
+      label = 'Name';
+      detail = `“${String(c.after ?? '')}”`;
+      break;
     case 'curveV':
       label = 'Outdent over height';
       detail = 'curve edited';

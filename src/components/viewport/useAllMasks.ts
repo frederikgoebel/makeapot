@@ -1,32 +1,29 @@
-import { useEffect, useMemo } from 'react';
-import type { DataTexture } from 'three';
-import {
-  effectiveMask,
-  hasMask,
-  OVERLAY_H as MASK_H,
-  OVERLAY_W as MASK_W,
-} from '../../core/textures/maskOverlay';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import type { Data3DTexture } from 'three';
+import { effectiveVolume, hasMask } from '../../core/textures/maskOverlay';
+import { onShell, readyShell } from '../../core/textures/paint';
 import type { SliceSettings } from '../../core/types';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useImageStore } from '../../store/imageStore';
 import { useMaskStore } from '../../store/maskStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useUiStore } from '../../store/uiStore';
-import { createMaskTexture } from './modelMaterial';
+import { createVolumeTexture } from './modelMaterial';
 
-/** Textures that can carry a mask (not twists and decals). */
-const maskable = (type: string) => type !== 'twist' && type !== 'decal';
+/** Textures that can carry a mask (not twists). */
+const maskable = (type: string) => type !== 'twist';
 
 /**
- * The "show masks" overlay: every enabled texture that has a mask (painted and / or pattern),
- * merged into one texture, and the selected texture's mask in a second one (shown even when it
+ * The "show masks" overlay: every enabled texture that has a mask (painted and / or pattern;
+ * an Offset texture's own pattern counts too),
+ * merged into one volume, and the selected texture's mask in a second one (shown even when it
  * applies everywhere). Null when the overlay is off.
  */
 export function useAllMasks(
   mesh: Float32Array,
   settings: SliceSettings,
   visible: boolean,
-): { others: DataTexture; sel: DataTexture } | null {
+): { others: Data3DTexture; sel: Data3DTexture } | null {
   const on = useUiStore((s) => s.showMasks) && visible;
   const selected = useUiStore((s) => s.selectedTex);
   const textures = useDebouncedValue(
@@ -37,24 +34,35 @@ export function useAllMasks(
   const version = useMaskStore((s) => s.version);
   const images = useImageStore((s) => s.images);
 
+  // drawn once the background work on the model (prepareShell) is done, never waited for here
+  const shell = useSyncExternalStore(onShell, () => readyShell(mesh));
   const out = useMemo(() => {
-    if (!on) return null;
-    const n = MASK_W * MASK_H;
+    if (!on || !shell) return null;
+    const { dims } = shell;
+    const n = dims.nx * dims.ny * dims.nz;
     const others = new Uint8Array(n);
     const sel = new Uint8Array(n);
     for (const t of textures) {
       if (!t.enabled || !maskable(t.type)) continue;
       const isSel = t.id === selected;
       if (!isSel && !hasMask(t, masks[t.id])) continue;
-      const m = effectiveMask(mesh, settings, t, masks[t.id], images[`${t.id}~mask`]);
+      const m = effectiveVolume(
+        mesh,
+        settings,
+        t,
+        masks[t.id],
+        images[`${t.id}~mask`],
+        images[`${t.id}~pat`],
+      );
       const into = isSel ? sel : others;
       for (let i = 0; i < n; i++) if (m[i] > into[i]) into[i] = m[i];
     }
-    const tex = (data: Uint8Array) => createMaskTexture({ width: MASK_W, height: MASK_H, data });
+    const tex = (data: Uint8Array) =>
+      createVolumeTexture({ width: dims.nx, height: dims.ny, depth: dims.nz, data });
     return { others: tex(others), sel: tex(sel) };
     // version: painted masks change in place; segLen: the contours the patterns are read on
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, mesh, textures, selected, masks, version, images, settings.segLen]);
+  }, [on, shell, mesh, textures, selected, masks, version, images, settings.segLen]);
 
   useEffect(
     () => () => {

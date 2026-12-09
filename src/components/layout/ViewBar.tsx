@@ -298,7 +298,7 @@ export function ViewBar() {
   const paintId = useUiStore((s) => s.paint.textureId);
   const painting = paintId !== null;
   const ui = useUiStore();
-  const placing = paintId !== null && (ui.paint.placeImage || ui.paint.placeDecal);
+  const placing = paintId !== null && ui.paint.placeImage;
   const result = useSliceStore((s) => s.result);
   const selTex = useSettingsStore((s) => s.textures.find((t) => t.id === ui.selectedTex));
   // while a mask is painted: the print preview (updating live) or the model with the mask on it;

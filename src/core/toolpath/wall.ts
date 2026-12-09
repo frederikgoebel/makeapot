@@ -1,19 +1,7 @@
 import { curvatureAt } from '../geometry/contour';
 import { angleU } from '../textures/mask';
-import {
-  resetTextureCache,
-  blobLift,
-  dwellSeconds,
-  needsCurvature,
-  flowFactor,
-  hasReducer,
-  radialOffset,
-  newReduceState,
-  ringOffsets,
-  type ReduceState,
-  twistAngle,
-  type TexCtx,
-} from '../textures/textures';
+import { programFor } from '../textures/program';
+import { newReduceState, type ReduceState, type TexCtx } from '../textures/textures';
 import { FEATURE_TOP, FEATURE_TRAVEL, FEATURE_WALL, type SliceSettings } from '../types';
 import { nominalWidth } from './bead';
 import type { PathBuilder } from './PathBuilder';
@@ -24,7 +12,8 @@ const MIN_SPEED = 5;
 
 /** Wall: a continuous spiral (or stacked rings) with textures applied along the normals. */
 export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void {
-  resetTextureCache();
+  const tex = programFor(s);
+  tex.reset();
   const { rings, N, layers: L, zmax } = set;
   const h = s.layerHeight;
   const F = floorInsideLayers(s);
@@ -32,10 +21,9 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
   const zOff = floorBelowLayers(s) * h;
   const H = L * h;
   const zStart = F * h;
-  const textures = s.textures;
   let arc = 0;
-  const liftMm = blobLift(textures);
-  const curved = needsCurvature(textures);
+  const liftMm = tex.lift;
+  const curved = tex.curved;
 
   const ringSpeed = (len: number) =>
     s.minLayerTime > 0
@@ -82,16 +70,22 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
       lh: h,
       u: angleU(bx, by),
       v: zr / zmax,
+      // the contour was cut half a layer below the printed height
+      px: bx,
+      py: by,
+      pz: Math.max(0, zr - h / 2),
+      frame: set.frame,
       ang: Math.atan2(by - cy, bx - cx),
       rad: Math.hypot(bx - cx, by - cy),
       curv: curved ? curvatureAt(A.nxy, kk, N, A.perimeter) : 0,
+      step: A.perimeter / N,
     };
     return { bx, by, nx, ny, cx, cy, ctx };
   };
 
   // "Reduce overhangs" textures need the whole ring: their offsets are worked out ring by ring
   // (ringOffsets) and handed to point(); without them every point is worked out on its own
-  const staged = hasReducer(textures);
+  const staged = tex.staged;
   const reduceState: ReduceState = newReduceState();
   /** offsets of every point (index k) of the ring between A and B (spiral: f = k / N), or of A */
   const ringOff = (A: Ring, B: Ring | null, z0: number) => {
@@ -110,7 +104,7 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
       ny[k] = w.ny;
       ctxs.push(w.ctx);
     }
-    return ringOffsets(textures, ctxs, bx, by, nx, ny, reduceState, step, h);
+    return tex.ring(ctxs, bx, by, nx, ny, reduceState, step, h);
   };
 
   /** Add one wall point; writes its final xy into `cur` so the next ring can measure overhang. */
@@ -134,10 +128,10 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
     const kk = k % N;
     const { bx, by, nx, ny, cx, cy, ctx } = where(A, B, f, k, z, t, arc);
     const zr = ctx.z;
-    const off = offs ? offs[kk] : textures.length ? radialOffset(textures, ctx) : 0;
+    const off = offs ? offs[kk] : tex.offset(ctx);
     let x = bx + nx * off;
     let y = by + ny * off;
-    const tw = textures.length ? twistAngle(textures, zr, H) : 0;
+    const tw = tex.twist(zr, H);
     if (tw !== 0) {
       const dx = x - cx;
       const dy = y - cy;
@@ -154,10 +148,10 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
     }
     cur[2 * kk] = x;
     cur[2 * kk + 1] = y;
-    const dwell = textures.length ? dwellSeconds(textures, ctx, h, 1 / N) : 0;
+    const dwell = tex.dwell(ctx, h, 1 / N);
     // without a floor the path starts here, with a travel to the first point
     const lift = dwell > 0 ? liftMm : 0;
-    const flow = textures.length ? flowFactor(textures, ctx) : 1;
+    const flow = tex.flow(ctx);
     if (travel) {
       pushTravel(path, s, x, y, z, route);
       arc += A.perimeter / N;

@@ -1,9 +1,10 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { parseStl, writeStl } from '../core/io/stl';
 import { coerceShape, type ShapeSpec } from '../core/shape/shape';
-import { MASK_H, MASK_W } from '../core/textures/mask';
+import { decodeMask, encodeMask } from '../core/textures/paint';
 import type { Mask, TextureLayer } from '../core/types';
 import type { SavedHistory } from './history';
+import { decalToOffset, isDecal, moveDecalImages } from './legacyDecal';
 import { DEFAULT_PRINT, newTexture, type PrintSettings } from './print';
 import { coerceProfile, PROFILE_KINDS, type ProfileKind, type ProfileMap } from './profiles';
 
@@ -22,8 +23,9 @@ export interface ProjectData {
   profiles: { [K in ProfileKind]: ProfileMap[K] };
   print: PrintSettings;
   textures: TextureLayer[];
+  /** painted masks by key (a layer's id, or a Painted node's mask key) */
   masks: Record<string, Mask>;
-  /** decal images by texture id, mask pictures by `<id>~mask`, offset pictures by `<id>~pat` */
+  /** pictures: of mask patterns by `<id>~mask`, of Offset patterns by `<id>~pat` */
   images: Record<string, Mask>;
   /** the undo history, when the file has one */
   history?: SavedHistory;
@@ -39,6 +41,25 @@ interface ProjectJson {
   print: PrintSettings;
   textures: TextureLayer[];
 }
+
+/** Keys of the painted masks and pictures a project uses (by its layers). */
+export function usedKeys(p: Pick<ProjectData, 'textures'>): {
+  masks: string[];
+  images: string[];
+} {
+  const masks = new Set<string>();
+  const images = new Set<string>();
+  for (const t of p.textures) {
+    masks.add(t.id);
+    images.add(`${t.id}~mask`).add(`${t.id}~pat`);
+  }
+  return { masks: [...masks], images: [...images] };
+}
+
+const IMAGE_DIRS: [suffix: string, dir: string][] = [
+  ['~mask', 'maskimages'],
+  ['~pat', 'patimages'],
+];
 
 /** Pack a project into a zip: project.json, model.stl, masks/<textureId>.bin, profiles/*.json. */
 export function writeProject(p: ProjectData): Uint8Array {
@@ -60,25 +81,21 @@ export function writeProject(p: ProjectData): Uint8Array {
     files[`profiles/${kind}-${p.profiles[kind].id}.json`] = strToU8(
       JSON.stringify(p.profiles[kind], null, 2),
     );
-  for (const t of p.textures) {
-    const m = p.masks[t.id];
-    if (m) files[`masks/${t.id}.bin`] = m.data;
+  const keys = usedKeys(p);
+  for (const key of keys.masks) {
+    const m = p.masks[key];
+    if (m) files[`masks/${key}.bin`] = encodeMask(m);
   }
-  for (const t of p.textures) {
-    // decals/<id>.bin and maskimages/<id>.bin: width and height as uint16 LE, then the grayscale bytes
-    for (const [key, dir] of [
-      [t.id, 'decals'],
-      [`${t.id}~mask`, 'maskimages'],
-      [`${t.id}~pat`, 'patimages'],
-    ] as const) {
-      const im = p.images[key];
-      if (!im) continue;
-      const buf = new Uint8Array(4 + im.data.length);
-      new DataView(buf.buffer).setUint16(0, im.width, true);
-      new DataView(buf.buffer).setUint16(2, im.height, true);
-      buf.set(im.data, 4);
-      files[`${dir}/${t.id}.bin`] = buf;
-    }
+  // maskimages/<id>.bin, patimages/<id>.bin: width and height as uint16 LE, then the bytes
+  for (const key of keys.images) {
+    const im = p.images[key];
+    const kind = IMAGE_DIRS.find(([suffix]) => key.endsWith(suffix));
+    if (!im || !kind) continue;
+    const buf = new Uint8Array(4 + im.data.length);
+    new DataView(buf.buffer).setUint16(0, im.width, true);
+    new DataView(buf.buffer).setUint16(2, im.height, true);
+    buf.set(im.data, 4);
+    files[`${kind[1]}/${key.slice(0, -kind[0].length)}.bin`] = buf;
   }
   if (p.history) {
     files['history.json'] = strToU8(JSON.stringify(p.history.json));
@@ -117,17 +134,23 @@ export function readProject(bytes: Uint8Array): ProjectData {
     const id = isObj(src[kind]) ? (src[kind] as Record<string, unknown>).id : undefined;
     if (typeof id === 'string') profiles[kind].id = id;
   }
-  const textures = (Array.isArray(json.textures) ? (json.textures as TextureLayer[]) : []).map(
-    (t) => ({ ...newTexture(t.type), ...t }),
-  );
+  // old Decal textures become Offset textures with an image pattern (legacyDecal.ts)
+  const rawTextures = Array.isArray(json.textures)
+    ? (json.textures as Record<string, unknown>[])
+    : [];
+  const decalIds = rawTextures.filter(isDecal).map((t) => String(t.id));
+  const textures = rawTextures
+    .map((t) => (isDecal(t) ? decalToOffset(t) : (t as unknown as TextureLayer)))
+    .map((t) => ({ ...newTexture(t.type), ...t }));
   const masks: Record<string, Mask> = {};
-  for (const t of textures) {
-    const d = files[`masks/${t.id}.bin`];
-    if (d && d.length === MASK_W * MASK_H)
-      masks[t.id] = { width: MASK_W, height: MASK_H, data: Uint8Array.from(d) };
+  for (const [name, d] of Object.entries(files)) {
+    const m = /^masks\/(.+)\.bin$/.exec(name);
+    const mask = m ? decodeMask(d) : null;
+    if (m && mask) masks[m[1]] = mask;
   }
+  const images = readImages(files);
   return {
-    images: readImages(files, textures),
+    images: decalIds.length ? moveDecalImages(images, decalIds) : images,
     shape: isObj(json.shape) ? coerceShape(json.shape) : null,
     name: typeof json.name === 'string' ? json.name : 'project',
     modelName: typeof json.modelName === 'string' ? json.modelName : undefined,
@@ -146,26 +169,26 @@ export function readProject(bytes: Uint8Array): ProjectData {
 function readHistory(files: Record<string, Uint8Array>): SavedHistory | undefined {
   if (!files['history.json']) return undefined;
   try {
+    const text = strFromU8(files['history.json']);
+    // steps with old Decal textures could bring one back on undo: such a history is dropped
+    if (text.includes('"decal"')) return undefined;
     const blobs: Uint8Array[] = [];
     for (let i = 0; files[`history/${i}.bin`]; i++) blobs.push(files[`history/${i}.bin`]);
-    return { json: JSON.parse(strFromU8(files['history.json'])), blobs };
+    return { json: JSON.parse(text), blobs };
   } catch {
     return undefined;
   }
 }
 
-function readImages(
-  files: Record<string, Uint8Array>,
-  textures: TextureLayer[],
-): Record<string, Mask> {
+function readImages(files: Record<string, Uint8Array>): Record<string, Mask> {
   const images: Record<string, Mask> = {};
-  for (const t of textures)
-    for (const [key, dir] of [
-      [t.id, 'decals'],
-      [`${t.id}~mask`, 'maskimages'],
-      [`${t.id}~pat`, 'patimages'],
-    ] as const) {
-      const d = files[`${dir}/${t.id}.bin`];
+  // old decal pictures (moved to `<id>~pat` when the decal is converted) under the bare id
+  const dirs: [string, string][] = [['', 'decals'], ...IMAGE_DIRS];
+  for (const [name, d] of Object.entries(files))
+    for (const [suffix, dir] of dirs) {
+      const m = new RegExp(`^${dir}/(.+)\\.bin$`).exec(name);
+      if (!m) continue;
+      const key = `${m[1]}${suffix}`;
       if (!d || d.length < 5) continue;
       const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
       const w = dv.getUint16(0, true);

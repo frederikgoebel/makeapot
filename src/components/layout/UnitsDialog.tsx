@@ -1,4 +1,5 @@
 import { confirmUnits } from '../../actions/modelActions';
+import { unitsAndScale } from '../../core/io/units';
 import { useUnitsStore } from '../../store/unitsStore';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/controls';
@@ -13,7 +14,7 @@ export function UnitsDialog() {
   const { guess, dims } = pending;
   const tiny = Math.max(...dims) < 10;
   return (
-    <Modal title="Which units is this model in?" onClose={() => confirmUnits(guess.guess.factor)}>
+    <Modal title="Which units is this model in?" onClose={() => confirmUnits(guess.guess)}>
       <p className={styles.note}>
         “{pending.name}” measures {dims.map((d) => mm(d)).join(' × ')} in the file&rsquo;s own
         units. STL files do not store units, and in millimetres this would be{' '}
@@ -27,12 +28,12 @@ export function UnitsDialog() {
             key={option.id}
             variant={option.id === guess.guess.id ? 'primary' : 'default'}
             autoFocus={option.id === guess.guess.id}
-            onClick={() => confirmUnits(option.factor)}
+            onClick={() => confirmUnits(option)}
           >
             {option.label}
             <span className={styles.size}>
               → largest side {mm(size)} mm
-              {option.id === 'fit' ? ` (×${Math.round(option.factor * 1000) / 1000})` : ''}
+              {option.id === 'fit' ? ` (Scale ${unitsAndScale(option).scalePct} %)` : ''}
             </span>
           </Button>
         ))}

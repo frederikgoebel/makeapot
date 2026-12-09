@@ -90,7 +90,7 @@ describe('textures with standard layers, infill and solid top layers', () => {
 });
 
 describe('every texture on an STL box in every mode', () => {
-  const all = types.map((t) => newTexture(t)).concat([newTexture('decal')]);
+  const all = types.map((t) => newTexture(t));
   for (const mode of ['spiral', 'layered', 'normal'] as const)
     for (const topCurves of ['closed', 'open', 'follow'] as const)
       it(`${mode} / ${topCurves}: slices with all textures, finite and on the bed`, () => {

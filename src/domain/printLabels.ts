@@ -22,6 +22,8 @@ export const PRINT_FIELDS: Record<keyof PrintSettings, PrintFieldLabel> = {
   topLineAngle: { label: 'Top line angle', unit: '°' },
   topSpacingPct: { label: 'Top line spacing', unit: '% of width' },
   topAbove: { label: 'Add the top layers above the model' },
+  seamBlend: { label: 'Seam blend', unit: 'mm' },
+  seamBlendLift: { label: 'Seam blend lift', unit: 'mm' },
   floorLayers: { label: 'Floor layers' },
   floorPattern: { label: 'Pattern' },
   floorAngle: { label: 'Line angle', unit: '°' },

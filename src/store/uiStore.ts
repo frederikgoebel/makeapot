@@ -13,10 +13,8 @@ interface PaintState {
   hardness: number;
   /** 0..100: how strongly a stroke paints (like a grayscale brush) */
   opacity: number;
-  /** clicking places the texture's image mask instead of painting */
+  /** clicking places the texture's picture (its image pattern) instead of painting */
   placeImage: boolean;
-  /** clicking places the decal's picture instead of painting (decals can also get a painted mask) */
-  placeDecal: boolean;
 }
 
 interface UiState {
@@ -64,11 +62,8 @@ interface UiState {
   setShowHandles: (v: boolean) => void;
   setTexCollapsed: (id: string, collapsed: boolean) => void;
   /** Start/stop painting a texture. Painting needs the model visible. */
-  /**
-   * brush on for a texture (or off with null); `placeImage` places its image mask instead,
-   * `placeDecal` the decal's picture
-   */
-  setPaintTexture: (id: string | null, placeImage?: boolean, placeDecal?: boolean) => void;
+  /** brush on for a texture (or off with null); `placeImage` places its picture instead */
+  setPaintTexture: (id: string | null, placeImage?: boolean) => void;
   patchPaint: (patch: Partial<Omit<PaintState, 'textureId'>>) => void;
 }
 
@@ -95,7 +90,6 @@ export const useUiStore = create<UiState>()((set) => ({
     hardness: 55,
     opacity: 100,
     placeImage: false,
-    placeDecal: false,
   },
   collapsedTex: {},
   symX: false,
@@ -113,14 +107,9 @@ export const useUiStore = create<UiState>()((set) => ({
   setShowHandles: (showHandles) => set({ showHandles }),
   setTexCollapsed: (id, collapsed) =>
     set((s) => ({ collapsedTex: { ...s.collapsedTex, [id]: collapsed } })),
-  setPaintTexture: (textureId, placeImage = false, placeDecal = false) =>
+  setPaintTexture: (textureId, placeImage = false) =>
     set((s) => ({
-      paint: {
-        ...s.paint,
-        textureId,
-        placeImage: textureId !== null && placeImage,
-        placeDecal: textureId !== null && !placeImage && placeDecal,
-      },
+      paint: { ...s.paint, textureId, placeImage: textureId !== null && placeImage },
     })),
   patchPaint: (patch) => set((s) => ({ paint: { ...s.paint, ...patch } })),
 }));

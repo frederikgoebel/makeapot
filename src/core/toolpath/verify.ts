@@ -1,5 +1,5 @@
 import { bedLabel, outside, type BedSize } from '../bed';
-import { FEATURE_TRAVEL, type SliceSettings } from '../types';
+import { isMove, type SliceSettings } from '../types';
 
 /** Sanity checks on the final path, run before G-code download. */
 export function verifyToolpath(
@@ -12,7 +12,7 @@ export function verifyToolpath(
   let maxZ = 0;
   for (let i = 0; i < xyz.length; i += 3) {
     // travel hops may rise a little above the print; only the printed path is checked for height
-    if (feature && feature[i / 3] === FEATURE_TRAVEL) continue;
+    if (feature && isMove(feature[i / 3])) continue;
     maxOut = Math.max(maxOut, outside(s, xyz[i], xyz[i + 1]));
     maxZ = Math.max(maxZ, xyz[i + 2]);
   }

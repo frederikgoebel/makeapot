@@ -30,7 +30,7 @@ describe('project file', () => {
       textures: [tex],
       masks: { [tex.id]: mask },
       images: {
-        [tex.id]: { width: 2, height: 2, data: Uint8Array.from([1, 2, 3, 4]) },
+        [`${tex.id}~pat`]: { width: 2, height: 2, data: Uint8Array.from([1, 2, 3, 4]) },
         [`${tex.id}~mask`]: { width: 1, height: 2, data: Uint8Array.from([9, 8]) },
       },
     });
@@ -43,7 +43,7 @@ describe('project file', () => {
     expect(back.print.scalePct).toBe(80);
     expect(back.textures[0].id).toBe(tex.id);
     expect(back.masks[tex.id].data[1234]).toBe(200);
-    expect(Array.from(back.images[tex.id].data)).toEqual([1, 2, 3, 4]);
+    expect(Array.from(back.images[`${tex.id}~pat`].data)).toEqual([1, 2, 3, 4]);
     expect(Array.from(back.images[`${tex.id}~mask`].data)).toEqual([9, 8]);
     expect(back.profiles.nozzle.extrusionRate).toBe(active.nozzle.extrusionRate);
     expect(back.profiles.nozzle.id).toBe(active.nozzle.id);

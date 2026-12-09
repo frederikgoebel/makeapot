@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { paintedMask } from '../core/textures/mask';
 import { nominalWidth, mm3SToCm3Min } from '../core/toolpath/bead';
 import { DEFAULT_PRINT } from '../domain/print';
 import { resolveSliceSettings, type ProfileKind, type ProfileMap } from '../domain/profiles';
@@ -34,8 +35,7 @@ export function useSliceSettings(): SliceSettings {
         print,
         textures.map((t) => ({
           ...t,
-          mask: masks[t.id] ?? null,
-          image: images[t.id] ?? null,
+          mask: paintedMask(t, masks[t.id]),
           maskImage: images[`${t.id}~mask`] ?? null,
           patternImage: images[`${t.id}~pat`] ?? null,
         })),

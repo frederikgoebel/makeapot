@@ -1,6 +1,6 @@
 import { RING, type BeadArrays } from '../beadArrays';
 import { writeGlb, type GlbNode } from './glb';
-import { FEATURE_TRAVEL, type ToolpathResult } from '../types';
+import { isMove, type ToolpathResult } from '../types';
 
 /** The printed-bead model (what the print preview shows) for download. */
 export type ExportFormat = 'stl' | 'obj' | 'glb';
@@ -51,7 +51,7 @@ export function exportGeometry(
   for (let k = 0; k < RING; k += every) ks.push(k);
   const m = ks.length;
   const n = res.count;
-  const travel = (i: number) => res.feature[i] === FEATURE_TRAVEL;
+  const travel = (i: number) => isMove(res.feature[i]);
 
   // which points to keep
   const keep: number[] = [];

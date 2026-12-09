@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FEATURE_TRAVEL, type ToolpathResult } from '../../core/types';
+import { isMove, type ToolpathResult } from '../../core/types';
 import { isBlockingWarning } from '../../core/toolpath/verify';
 import { useActiveProfile } from '../../hooks/useProfiles';
 import { useSliceStore } from '../../store/sliceStore';
@@ -78,11 +78,11 @@ function footprint(r: ToolpathResult, layerHeight: number) {
     my: number[] = [];
   let zMin = Infinity;
   for (let i = 0; i < r.count; i++)
-    if (r.feature[i] !== FEATURE_TRAVEL) zMin = Math.min(zMin, r.xyz[3 * i + 2]);
+    if (!isMove(r.feature[i])) zMin = Math.min(zMin, r.xyz[3 * i + 2]);
   // every few points is plenty for a size in whole millimetres
   const step = Math.max(1, Math.floor(r.count / 60000));
   for (let i = 0; i < r.count; i += step) {
-    if (r.feature[i] === FEATURE_TRAVEL) continue;
+    if (isMove(r.feature[i])) continue;
     const x = r.xyz[3 * i],
       y = r.xyz[3 * i + 1];
     mx.push(x);

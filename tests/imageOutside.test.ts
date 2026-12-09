@@ -27,8 +27,13 @@ describe('pictures placed once: outside them nothing applies, inverted or not', 
     expect(patternMask({ ...p, invert: false }, at(180, 20), black)).toBe(0);
   });
 
-  it('as a decal', () => {
-    const decal = { ...newTexture('decal'), ...place, image: black, invert: true, amplitude: 2 };
+  it('as an Offset pattern', () => {
+    const decal = {
+      ...newTexture('offset'),
+      pattern: { ...DEFAULT_PATTERN, kind: 'image' as const, place, invert: true },
+      patternImage: black,
+      amplitude: 2,
+    };
     const ctx = (a: number, z: number): TexCtx => ({
       ...at(a, z),
       t: 0,

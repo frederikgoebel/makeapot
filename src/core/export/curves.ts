@@ -2,7 +2,7 @@ import {
   FEATURE_FLOOR,
   FEATURE_INFILL,
   FEATURE_TOP,
-  FEATURE_TRAVEL,
+  isMove,
   FEATURE_WALL,
   type ToolpathResult,
 } from '../types';
@@ -58,7 +58,7 @@ export function toolpathCurves(
     const x = res.xyz[3 * i];
     const y = res.xyz[3 * i + 1];
     const z = res.xyz[3 * i + 2];
-    if (f === FEATURE_TRAVEL) {
+    if (isMove(f)) {
       // a move without clay: this point starts the next curve
       flush();
       feature = -1;

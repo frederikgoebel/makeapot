@@ -43,16 +43,16 @@ describe('texture thumbnails', () => {
   });
 });
 
-describe('moveTextureTo', () => {
-  it('puts a texture at a position in the list', () => {
+describe('moveTextureInto', () => {
+  it('puts a texture before another one, or at the end', () => {
     const st = useSettingsStore.getState();
     st.resetPrint();
     const a = st.addTexture('wave');
     const b = st.addTexture('ribs');
     const c = st.addTexture('fuzzy');
-    useSettingsStore.getState().moveTextureTo(c, 0);
+    useSettingsStore.getState().moveTextureInto(c, undefined, a);
     expect(useSettingsStore.getState().textures.map((t) => t.id)).toEqual([c, a, b]);
-    useSettingsStore.getState().moveTextureTo(c, 2);
+    useSettingsStore.getState().moveTextureInto(c, undefined, null);
     expect(useSettingsStore.getState().textures.map((t) => t.id)).toEqual([a, b, c]);
   });
 });

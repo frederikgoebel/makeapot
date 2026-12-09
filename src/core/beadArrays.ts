@@ -1,4 +1,4 @@
-import { FEATURE_TRAVEL, type ToolpathResult } from './types';
+import { isMove, type ToolpathResult } from './types';
 
 /** Vertices per cross-section ring: two half-circles joined by flat top and bottom. */
 const ARC_STEPS = 5;
@@ -100,13 +100,13 @@ export function buildBeadArrays(
   let quads = 0;
   for (let i = 1; i < n; i++) {
     cum[i] = quads * 6;
-    if (res.feature[i] !== FEATURE_TRAVEL) quads += RING;
+    if (!isMove(res.feature[i])) quads += RING;
   }
   cum[n] = quads * 6;
   const idx = new Uint32Array(quads * 6);
   let w = 0;
   for (let i = 1; i < n; i++) {
-    if (res.feature[i] === FEATURE_TRAVEL) continue;
+    if (isMove(res.feature[i])) continue;
     const p = (i - 1) * RING;
     const q = i * RING;
     for (let k = 0; k < RING; k++) {

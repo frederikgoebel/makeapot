@@ -1,15 +1,7 @@
 import { angleU } from '../textures/mask';
-import {
-  resetTextureCache,
-  dwellSeconds,
-  needsCurvature,
-  flowFactor,
-  radialOffset,
-  twistAngle,
-  type TexCtx,
-} from '../textures/textures';
+import { programFor } from '../textures/program';
+import type { TexCtx } from '../textures/textures';
 import { FEATURE_TOP, FEATURE_TRAVEL, FEATURE_WALL, type SliceSettings } from '../types';
-import { blobLift } from '../textures/textures';
 import type { PathBuilder } from './PathBuilder';
 import { signedArea } from '../geometry/contour';
 import type { FlaggedLoop } from '../geometry/slice';
@@ -158,7 +150,8 @@ export function addVariableWall(
   s: SliceSettings,
   mesh: Float32Array,
 ): string[] {
-  resetTextureCache();
+  const tex = programFor(s);
+  tex.reset();
   const { rings, N, layers: L, zmax } = set;
   const warnings: string[] = [];
   const h = s.layerHeight;
@@ -251,8 +244,7 @@ export function addVariableWall(
     );
 
   const H = zmax;
-  const textures = s.textures;
-  const liftMm = blobLift(textures);
+  const liftMm = tex.lift;
   const dir = (b: number) => [Math.cos(b * step), Math.sin(b * step)] as const;
   const radius = (b: number, zr: number): number => {
     const u = Math.min(L - 1, Math.max(0, zr / h - 0.5));
@@ -267,7 +259,7 @@ export function addVariableWall(
   };
 
   // curvature of the wall outline at every bin and ring, from the polar radius r(angle)
-  const curved = needsCurvature(textures);
+  const curved = tex.curved;
   const K = curved
     ? R.map((r) => {
         const out = new Float64Array(M);
@@ -307,14 +299,19 @@ export function addVariableWall(
       lh: th,
       u: angleU(bx, by),
       v: zr / zmax,
+      px: bx,
+      py: by,
+      pz: zr,
+      frame: set.frame,
       ang: bb * step,
       rad: r,
       curv: curvatureAtZ(bb, zr),
+      step: step * r,
     };
-    const off = textures.length ? radialOffset(textures, ctx) : 0;
+    const off = tex.offset(ctx);
     let x = bx + nx * off;
     let y = by + ny * off;
-    const tw = textures.length ? twistAngle(textures, zr, H) : 0;
+    const tw = tex.twist(zr, H);
     if (tw !== 0) {
       const dx = x - cx;
       const dy = y - cy;
@@ -331,7 +328,7 @@ export function addVariableWall(
     }
     prev[2 * bb] = x;
     prev[2 * bb + 1] = y;
-    const dwell = textures.length ? dwellSeconds(textures, ctx, th, 1 / N) : 0;
+    const dwell = tex.dwell(ctx, th, 1 / N);
     path.push(
       x,
       y,
@@ -342,7 +339,7 @@ export function addVariableWall(
       dwell,
       dwell > 0 ? liftMm : 0,
       th,
-      textures.length ? flowFactor(textures, ctx) : 1,
+      tex.flow(ctx),
     );
     arc += (TAU * r) / M;
   };

@@ -1,7 +1,10 @@
 import { create } from 'zustand';
 import type { Mask } from '../core/types';
 
-/** Decal images (grayscale), one per decal texture. Large and binary, so not persisted. */
+/**
+ * Pictures (grayscale) of image patterns: `<id>~mask` for a mask pattern, `<id>~pat` for an
+ * Offset texture's pattern. Large and binary, so not persisted here (they are in the project).
+ */
 interface ImageState {
   images: Record<string, Mask>;
   set: (id: string, image: Mask) => void;

@@ -1,4 +1,6 @@
+import { moveSubtree, ordered, stepSubtree, subtree, ungroup } from '../core/textures/tree';
 import { create } from 'zustand';
+import { decalToOffset, isDecal } from '../domain/legacyDecal';
 import { scaleTextureLengths } from '../core/textures/scaleTextures';
 import { beadArea, mm3SToCm3Min } from '../core/toolpath/bead';
 import { persist } from 'zustand/middleware';
@@ -34,15 +36,23 @@ interface SettingsState {
   patchProfile: <K extends ProfileKind>(kind: K, patch: Editable<K>) => void;
   duplicateProfile: (kind: ProfileKind) => void;
   deleteProfile: (kind: ProfileKind) => void;
-  addTexture: (type: TextureType) => string;
+  /** Add a texture (or group) at the end of the stack, or of a group. */
+  addTexture: (type: TextureType, parent?: string) => string;
   patchTexture: (id: string, patch: Partial<Omit<TextureLayer, 'id' | 'type'>>) => void;
+  /** Remove a texture; a group goes with everything inside it. */
   removeTexture: (id: string) => void;
-  /** Insert ready-made layers (new ids) at a position in the stack. */
-  insertTextures: (layers: TextureLayer[], index: number) => void;
-  /** Move a texture up (-1) or down (+1) in the layer order. */
+  /** Put a texture (a group with its contents) into a group (none: the top), before a sibling. */
+  moveTextureInto: (id: string, parent: string | undefined, before: string | null) => void;
+  /** Dissolve a group: its contents stay where it was. */
+  ungroupTexture: (id: string) => void;
+  /** Insert ready-made layers (new ids, groups before their contents) into a group, before a sibling. */
+  insertTextures: (
+    layers: TextureLayer[],
+    parent: string | undefined,
+    before: string | null,
+  ) => void;
+  /** Move a texture up (-1) or down (+1) among the textures of its group (or the top). */
   moveTexture: (id: string, dir: -1 | 1) => void;
-  /** put a texture at this position in the list (0 = applied first) */
-  moveTextureTo: (id: string, index: number) => void;
   resetPrint: () => void;
   /** Add a new profile (from the "Add …" assistant) and select it. */
   addProfile: <K extends ProfileKind>(kind: K, profile: ProfileMap[K]) => void;
@@ -89,12 +99,10 @@ export const useSettingsStore = create<SettingsState>()(
       setScale: (scalePct) =>
         set((s) => {
           const k = scalePct / s.print.scalePct;
+          const scale = s.print.scaleTextures && k !== 1 && Number.isFinite(k);
           return {
             print: { ...s.print, scalePct },
-            textures:
-              s.print.scaleTextures && k !== 1 && Number.isFinite(k)
-                ? s.textures.map((t) => scaleTextureLengths(t, k))
-                : s.textures,
+            textures: scale ? s.textures.map((t) => scaleTextureLengths(t, k)) : s.textures,
           };
         }),
 
@@ -149,39 +157,33 @@ export const useSettingsStore = create<SettingsState>()(
           };
         }),
 
-      addTexture: (type) => {
+      addTexture: (type, parent) => {
         const t = newTexture(type);
-        set((s) => ({ textures: [...s.textures, t] }));
+        set((s) => ({ textures: moveSubtree([...s.textures, t], t.id, parent, null) }));
         return t.id;
       },
       patchTexture: (id, patch) =>
         set((s) => ({ textures: s.textures.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),
-      insertTextures: (layers, index) =>
+      insertTextures: (layers, parent, before) =>
         set((s) => {
           const textures = [...s.textures];
-          textures.splice(Math.max(0, Math.min(textures.length, index)), 0, ...layers);
-          return { textures };
+          let at = before ? textures.findIndex((t) => t.id === before) : -1;
+          if (at < 0) {
+            const inside = parent ? subtree(textures, parent) : [];
+            at = inside.length ? textures.indexOf(inside[inside.length - 1]) + 1 : textures.length;
+          }
+          textures.splice(at, 0, ...layers);
+          return { textures: ordered(textures) };
         }),
-      removeTexture: (id) => set((s) => ({ textures: s.textures.filter((t) => t.id !== id) })),
-      moveTexture: (id, dir) =>
+      removeTexture: (id) =>
         set((s) => {
-          const i = s.textures.findIndex((t) => t.id === id);
-          const j = i + dir;
-          if (i < 0 || j < 0 || j >= s.textures.length) return s;
-          const textures = [...s.textures];
-          [textures[i], textures[j]] = [textures[j], textures[i]];
-          return { textures };
+          const gone = new Set(subtree(s.textures, id).map((t) => t.id));
+          return { textures: s.textures.filter((t) => !gone.has(t.id)) };
         }),
-      moveTextureTo: (id, index) =>
-        set((s) => {
-          const i = s.textures.findIndex((t) => t.id === id);
-          const j = Math.max(0, Math.min(s.textures.length - 1, index));
-          if (i < 0 || i === j) return s;
-          const textures = [...s.textures];
-          const [t] = textures.splice(i, 1);
-          textures.splice(j, 0, t);
-          return { textures };
-        }),
+      moveTextureInto: (id, parent, before) =>
+        set((s) => ({ textures: moveSubtree(s.textures, id, parent, before) })),
+      ungroupTexture: (id) => set((s) => ({ textures: ungroup(s.textures, id) })),
+      moveTexture: (id, dir) => set((s) => ({ textures: stepSubtree(s.textures, id, dir) })),
       resetPrint: () => set({ print: { ...DEFAULT_PRINT }, textures: [] }),
       addProfile: (kind, profile) =>
         set((s) => ({
@@ -230,7 +232,12 @@ export const useSettingsStore = create<SettingsState>()(
             (profiles[kind] as ProfileMap[typeof kind][]) = done.list;
             selected[kind] = done.id;
           }
-          return { profiles, selected, print: cleanPrint(print), textures };
+          return {
+            profiles,
+            selected,
+            print: cleanPrint(print),
+            textures: ordered(textures),
+          };
         }),
     }),
     {
@@ -290,7 +297,10 @@ export const useSettingsStore = create<SettingsState>()(
           profiles,
           selected,
           print: cleanPrint(p.print),
-          textures: (p.textures ?? []).map((t) => ({ ...newTexture(t.type), ...t })),
+          // old Decal textures become Offset textures with an image pattern
+          textures: (p.textures ?? [])
+            .map((t) => (isDecal(t) ? decalToOffset(t as unknown as Record<string, unknown>) : t))
+            .map((t) => ({ ...newTexture(t.type), ...t })),
         };
       },
     },

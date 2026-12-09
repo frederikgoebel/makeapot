@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { MASK_H, MASK_W } from '../core/textures/mask';
+import { packMask, unpackMask } from '../core/textures/paint';
 import type { ShapeSection } from '../core/shape/shape';
 import type { Mask, TextureLayer } from '../core/types';
 import { diffDocs, History, type Doc, type SavedHistory } from '../domain/history';
@@ -27,7 +27,7 @@ function maskCopies(): Map<string, Uint8Array> {
   for (const [id, m] of Object.entries(masks)) {
     const c = maskCache.get(id);
     const hit = c && c.obj === m && c.version === version ? c : null;
-    const entry = hit ?? { obj: m, version, copy: Uint8Array.from(m.data) };
+    const entry = hit ?? { obj: m, version, copy: packMask(m) };
     next.set(id, entry);
     out.set(id, entry.copy);
   }
@@ -35,7 +35,7 @@ function maskCopies(): Map<string, Uint8Array> {
   return out;
 }
 
-const NOT_TRACKED = new Set(['id', 'mask', 'image', 'maskImage']);
+const NOT_TRACKED = new Set(['id', 'mask', 'maskImage', 'patternImage']);
 
 function snapshot(): Doc {
   const d: Doc = new Map();
@@ -114,8 +114,10 @@ function applyDoc(doc: Doc): void {
 
     const masks: Record<string, Mask> = {};
     for (const [k, v] of doc)
-      if (k.startsWith('mask.') && v instanceof Uint8Array)
-        masks[k.slice(5)] = { width: MASK_W, height: MASK_H, data: Uint8Array.from(v) };
+      if (k.startsWith('mask.') && v instanceof Uint8Array) {
+        const m = unpackMask(v);
+        if (m) masks[k.slice(5)] = m;
+      }
     useMaskStore.getState().replaceAll(masks);
 
     const order = doc.get('shape.order') as string[] | undefined;
@@ -181,7 +183,7 @@ let lastLoad = 0;
 let paused = false;
 
 /**
- * Hold recording (e.g. while a decal follows the pointer before it is placed). Resuming records
+ * Hold recording (e.g. while a picture follows the pointer before it is placed). Resuming records
  * everything that changed meanwhile as one step (nothing, if it was put back).
  */
 export function pauseHistory(on: boolean): void {

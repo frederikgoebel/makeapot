@@ -1,6 +1,6 @@
-import { blurredImage, sampleImage } from './mask';
+import { blurredImage, sampleImageArea } from './mask';
 import { DEFAULT_PLACEMENT, placedUV } from './placement';
-import type { Mask, MaskPattern, PatternKind } from '../types';
+import type { GradientStop, Mask, MaskPattern, PatternKind } from '../types';
 
 const TAU = Math.PI * 2;
 const smooth = (a: number, b: number, x: number) => {
@@ -39,6 +39,27 @@ function perm(seed: number): Uint8Array {
   if (permCache.size > 32) permCache.clear();
   permCache.set(key, p);
   return p;
+}
+
+/** Seed offsets the GPU copy of the noise needs (fbm octaves, warp, stripe wobble), one row each. */
+export const SHADER_SEED_OFFSETS = [0, 17, 34, 51, 68, 85, 5, 6, 7, 9] as const;
+
+/**
+ * The noise tables for the model view's shader (patternShader.ts): per row (one per offset in
+ * SHADER_SEED_OFFSETS) 512 entries of two bytes, the permutation and its gradient index (0..11),
+ * exactly the tables simplex3 uses for that seed.
+ */
+export function shaderNoiseTable(seed: number): Uint8Array {
+  const rows = SHADER_SEED_OFFSETS.length;
+  const out = new Uint8Array(512 * rows * 2);
+  SHADER_SEED_OFFSETS.forEach((off, r) => {
+    const p = perm(seed + off);
+    for (let n = 0; n < 512; n++) {
+      out[2 * (r * 512 + n)] = p[n];
+      out[2 * (r * 512 + n) + 1] = p[n] % 12;
+    }
+  });
+  return out;
 }
 
 const F3 = 1 / 3;
@@ -255,6 +276,10 @@ export interface PatternCtx {
   v: number;
   /** signed curvature of the contour, 1/mm, convex positive */
   curv?: number;
+  /** what one path point covers: its spacing along the wall and the layer height, mm (pictures
+   * are averaged over it); left out = a plain sample */
+  step?: number;
+  lh?: number;
 }
 
 /** Raw 0..1 value of the pattern before coverage / softness. */
@@ -320,13 +345,70 @@ function patternField(p: MaskPattern, c: PatternCtx, image: Mask | null | undefi
       return 1; // handled in patternMask
     case 'image': {
       if (!image) return 1;
-      // placed on the wall like a decal; outside the picture: -1 (the texture does not apply
+      // placed on the wall; outside the picture: -1 (the texture does not apply
       // there, inverted or not)
       const place = p.place ?? DEFAULT_PLACEMENT;
       const uv = placedUV(place, c.ang, c.rad, c.z);
-      return uv ? sampleImage(blurredImage(image, place.blur), uv[0], uv[1]) : -1;
+      if (!uv) return -1;
+      // averaged over what one path point covers of the picture (its spacing along the wall,
+      // the layer height up, turned with the picture), not a single pixel
+      const r = (place.rot * Math.PI) / 180;
+      const ca = Math.abs(Math.cos(r));
+      const sa = Math.abs(Math.sin(r));
+      const along = c.step ?? 0;
+      const up = c.lh ?? 0;
+      const du = (ca * along + sa * up) / Math.max(1e-6, place.width);
+      const dv = (sa * along + ca * up) / Math.max(1e-6, place.hgt);
+      return sampleImageArea(blurredImage(image, place.blur), uv[0], uv[1], du, dv);
     }
   }
+}
+
+/** Most stops a gradient can have (the model view's shader has room for this many). */
+export const MAX_STOPS = 8;
+
+/** The legacy threshold of a pattern (coverage, soft edge) as the edges of its soft step, 0..1. */
+function threshold(p: MaskPattern): [number, number] {
+  const half = (p.softness / 100) * 0.5 + 1e-3;
+  const thr = (1 - p.coverage / 100) * (1 + 2 * half) - half;
+  return [thr - half, thr + half];
+}
+
+/**
+ * A gradient's stops, sorted: its own, or (older saves without them) two stops matching its
+ * coverage and soft edge.
+ */
+const sortedStops = new WeakMap<GradientStop[], GradientStop[]>();
+export function gradientStops(p: MaskPattern): GradientStop[] {
+  if (p.stops && p.stops.length >= 2) {
+    let s = sortedStops.get(p.stops);
+    if (!s) {
+      s = [...p.stops].sort((a, b) => a.at - b.at).slice(0, MAX_STOPS);
+      sortedStops.set(p.stops, s);
+    }
+    return s;
+  }
+  const [a, b] = threshold(p);
+  const lo = Math.min(1, Math.max(0, a));
+  const hi = Math.min(1, Math.max(lo, b));
+  return [
+    { at: lo, value: 0 },
+    { at: hi, value: 1 },
+  ];
+}
+
+/** The strength at t (0..1) along sorted stops: the end values outside, straight in between. */
+export function evalStops(stops: GradientStop[], t: number): number {
+  if (t <= stops[0].at) return stops[0].value;
+  for (let i = 1; i < stops.length; i++) {
+    const b = stops[i];
+    if (t <= b.at) {
+      const a = stops[i - 1];
+      const span = b.at - a.at;
+      return span > 1e-9 ? a.value + ((t - a.at) / span) * (b.value - a.value) : b.value;
+    }
+  }
+  return stops[stops.length - 1].value;
 }
 
 /** Mask strength 0..1 of a pattern at a point. */
@@ -346,10 +428,11 @@ export function patternMask(p: MaskPattern, c: PatternCtx, image?: Mask | null):
   if (p.kind === 'image') {
     if (v < 0) return 0; // outside the picture: never applies, also when inverted
     m = v;
+  } else if (p.kind === 'gradient' && p.stops && p.stops.length >= 2) {
+    m = evalStops(gradientStops(p), v);
   } else {
-    const half = (p.softness / 100) * 0.5 + 1e-3;
-    const thr = (1 - p.coverage / 100) * (1 + 2 * half) - half;
-    m = smooth(thr - half, thr + half, v);
+    const [a, b] = threshold(p);
+    m = smooth(a, b, v);
   }
   return p.invert ? 1 - m : m;
 }

@@ -7,17 +7,15 @@ import {
   signedArea,
 } from '../geometry/contour';
 import { angleU } from '../textures/mask';
+import { programFor } from '../textures/program';
+import type { TexCtx } from '../textures/textures';
 import {
-  resetTextureCache,
-  blobLift,
-  dwellSeconds,
-  flowFactor,
-  needsCurvature,
-  radialOffset,
-  twistAngle,
-  type TexCtx,
-} from '../textures/textures';
-import { FEATURE_INFILL, FEATURE_TOP, FEATURE_WALL, type SliceSettings } from '../types';
+  FEATURE_FLOOR,
+  FEATURE_INFILL,
+  FEATURE_TOP,
+  FEATURE_WALL,
+  type SliceSettings,
+} from '../types';
 import { solidFillRuns } from './floor';
 import {
   intersect,
@@ -36,7 +34,7 @@ import { overhangAngle, SegmentGrid, type Poly } from './overhang';
 import type { PathBuilder } from './PathBuilder';
 import { pointsFor, sampleStep } from './sampling';
 import { floorBelowLayers, floorInsideLayers, type RingSet } from './rings';
-import { arcRuns, outsideRoute, pushTravel, TRAVEL_CLEAR } from './travel';
+import { arcRuns, blendSeam, outsideRoute, pushTravel, TRAVEL_CLEAR } from './travel';
 
 const MIN_SPEED = 5;
 
@@ -61,16 +59,16 @@ interface Curve {
  * surface are left out and each remaining line is its own extrusion.
  */
 export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings): void {
-  resetTextureCache();
+  const tex = programFor(s);
+  tex.reset();
   const { loops, layers: L, zmax } = set;
   const h = s.layerHeight;
   const F = floorInsideLayers(s);
   const zOff = floorBelowLayers(s) * h;
   const H = L * h;
   const zStart = F * h;
-  const textures = s.textures;
-  const liftMm = blobLift(textures);
-  const curved = needsCurvature(textures);
+  const liftMm = tex.lift;
+  const curved = tex.curved;
   const joinDist = 2.5 * nominalWidth(s);
   const seamRad = (s.seamAngle * Math.PI) / 180;
   const open = s.topCurves === 'open';
@@ -82,6 +80,8 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
   let recK = -1;
   /** the texture offsets the outer walls of this layer were printed with, per curve and point */
   let usedOff = new Map<Curve, Float64Array>();
+  /** floor layers: plain walls (the textures start above the floor, as in the other modes) */
+  let plain = false;
 
   /** remember the printed wall line for the next layer (a new line after a jump or a different curve) */
   const record = (c: Curve, kk: number, x: number, y: number, jump: boolean) => {
@@ -148,11 +148,17 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       lh: h,
       u: angleU(bx, by),
       v: zr / zmax,
+      // the curve was cut half a layer below the printed height
+      px: bx,
+      py: by,
+      pz: Math.max(0, zr - h / 2),
+      frame: set.frame,
       ang: Math.atan2(by - c.cy, bx - c.cx),
       rad: Math.hypot(bx - c.cx, by - c.cy),
       curv: curved ? curvatureAt(c.nxy, kk, c.n, c.perimeter) : 0,
+      step: c.perimeter / c.n,
     };
-    const off = textures.length && !c.inner ? radialOffset(textures, ctx) : 0;
+    const off = !c.inner && !plain ? tex.offset(ctx) : 0;
     if (off !== 0) {
       let a = usedOff.get(c);
       if (!a) usedOff.set(c, (a = new Float64Array(c.n)));
@@ -160,7 +166,7 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     }
     let x = bx + nx * off;
     let y = by + ny * off;
-    const tw = textures.length ? twistAngle(textures, zr, H) : 0;
+    const tw = plain ? 0 : tex.twist(zr, H);
     if (tw !== 0) {
       const dx = x - c.cx;
       const dy = y - c.cy;
@@ -169,11 +175,12 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     }
     arc += c.perimeter / c.n;
     if (travel) {
+      blendSeam(path, s);
       pushTravel(path, s, x, y, z, route);
       record(c, kk, x, y, true);
       return;
     }
-    const dwell = textures.length && !c.inner ? dwellSeconds(textures, ctx, h, 1 / c.n) : 0;
+    const dwell = !c.inner && !plain ? tex.dwell(ctx, h, 1 / c.n) : 0;
     const overhang = overhangAngle(below && (c.inner ? below.inner : below.outer), x, y, nx, ny, h);
     path.push(
       x,
@@ -185,7 +192,7 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       dwell,
       dwell > 0 ? liftMm : 0,
       undefined,
-      textures.length && !c.inner ? flowFactor(textures, ctx) : 1,
+      !c.inner && !plain ? tex.flow(ctx) : 1,
     );
     record(c, kk, x, y, false);
   };
@@ -198,32 +205,46 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
   // infill needs closed regions, so it is not combined with open top curves
   const infillOn = s.infillDensity > 0 && !open;
 
-  /** the loop moved `d` into the material along its normals; null once it has collapsed */
-  const insetCurve = (c: Curve, d: number): Curve | null => {
-    const xy = new Float64Array(c.xy.length);
-    for (let k = 0; k < c.n; k++) {
-      xy[2 * k] = c.xy[2 * k] - c.nxy[2 * k] * d;
-      xy[2 * k + 1] = c.xy[2 * k + 1] - c.nxy[2 * k + 1] * d;
-    }
-    const area = signedArea(xy);
-    if (c.area > 0 && !(area > 2 * w * w && area < c.area)) return null;
-    let per = 0;
-    for (let k = 0; k < c.n; k++) {
-      const q = (k + 1) % c.n;
-      per += Math.hypot(xy[2 * q] - xy[2 * k], xy[2 * q + 1] - xy[2 * k + 1]);
-    }
-    return {
-      xy,
-      nxy: normals(xy),
-      cap: new Uint8Array(c.n),
-      perimeter: per,
-      cx: c.cx,
-      cy: c.cy,
-      n: c.n,
-      area,
-      inner: true,
-    };
-  };
+  /**
+   * The layer's area shrunk by `d` (all of its curves together, holes included), as loops. Done
+   * on the whole area rather than curve by curve: where a part is thinner than two insets, the
+   * insets of its outside and of its hole would cross each other and enclose the wrong band.
+   */
+  const insetLoops = (cs: Curve[], d: number): Pt[][] =>
+    regionPts(
+      offsetRegion(
+        regionFrom(
+          cs.map((c) => c.xy),
+          0,
+        ),
+        -d,
+      ),
+    ).filter((l) => Math.abs(signedArea(Float64Array.from(l.flat()))) > 2 * w * w);
+
+  /** the extra wall loops `d` inside the printed curves (no textures, no top handling) */
+  const insetCurves = (cs: Curve[], d: number): Curve[] =>
+    insetLoops(cs, d).map((l): Curve => {
+      const raw = Float64Array.from(l.flat());
+      const [cx, cy] = centroid(raw);
+      let per = 0;
+      for (let i = 0; i < l.length; i++) {
+        const q = l[(i + 1) % l.length];
+        per += Math.hypot(q[0] - l[i][0], q[1] - l[i][1]);
+      }
+      const n = pointsFor(per, sampleStep(s, per));
+      const r = resample(raw, findSeam(raw, cx, cy, seamRad), n);
+      return {
+        xy: r.xy,
+        nxy: normals(r.xy),
+        cap: new Uint8Array(n),
+        perimeter: r.perimeter,
+        cx,
+        cy,
+        n,
+        area: signedArea(raw),
+        inner: true,
+      };
+    });
 
   /** the lines of a curve: its whole closed loop, or (open top) the stretches that are not top */
   const linesOf = (c: Curve): number[][] =>
@@ -308,21 +329,16 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
   /** the push of a fill point: twisted like the walls */
   const pushFill = (x: number, y: number, z: number, feature: number, travel: boolean) => {
     const [tx, ty] = twisted(x, y);
-    if (travel) pushTravel(path, s, tx, ty, z);
-    else path.push(tx, ty, z, feature, s.printSpeed);
+    if (travel) {
+      blendSeam(path, s);
+      pushTravel(path, s, tx, ty, z);
+    } else path.push(tx, ty, z, feature, s.printSpeed);
   };
 
   /** infill lines inside the innermost wall loops, except `skip` (solid top areas); gaps larger than one line spacing are travels */
   const printInfill = (base: Curve[], j: number, z: number, skip: Region | null) => {
     const d = walls === 0 ? 0.5 * w : (walls - 0.1) * w;
-    let polys: Pt[][] = [];
-    for (const c of base) {
-      const inset = d === 0 ? c : insetCurve(c, d);
-      if (!inset) continue;
-      const pts: Pt[] = [];
-      for (let k = 0; k < c.n; k++) pts.push([inset.xy[2 * k], inset.xy[2 * k + 1]]);
-      polys.push(pts);
-    }
+    let polys = insetLoops(base, d);
     if (skip?.length) polys = regionPts(subtract(regionFromPts(polys), skip));
     if (!polys.length) return;
     const density = s.infillDensity;
@@ -378,7 +394,32 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     const zone = withoutSlivers(diff, w);
     return regionArea(zone) > w * w ? zone : null;
   };
-  const printTop = (tb: Curve[], j: number, z: number, zone: Region | 'all') => {
+  /** how a solid layer is filled: the top settings, or the floor settings on floor layers */
+  interface SolidFill {
+    pattern: SliceSettings['floorPattern'];
+    spacing: number;
+    angle: number;
+    feature: number;
+  }
+  const TOP_FILL: SolidFill = {
+    pattern: s.topPattern,
+    spacing: topSpacing,
+    angle: s.topLineAngle,
+    feature: FEATURE_TOP,
+  };
+  const FLOOR_FILL: SolidFill = {
+    pattern: s.floorPattern,
+    spacing: (w * s.floorSpacingPct) / 100,
+    angle: s.floorAngle,
+    feature: FEATURE_FLOOR,
+  };
+  const printTop = (
+    tb: Curve[],
+    j: number,
+    z: number,
+    zone: Region | 'all',
+    fill: SolidFill = TOP_FILL,
+  ) => {
     // the layer as its walls were printed (textured outlines)
     const own = regionFrom(
       tb.map((c) => c.xy),
@@ -386,20 +427,25 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     );
     // fill up to the innermost wall loop (its centre line), within the top areas
     const inner = walls > 1 ? offsetRegion(own, -(walls - 1) * w) : own;
-    const outline = zone === 'all' ? inner : intersect(inner, offsetRegion(zone, topSpacing));
+    const outline = zone === 'all' ? inner : intersect(inner, offsetRegion(zone, fill.spacing));
     const pts = regionPts(outline);
     let last: Pt | null = null;
-    for (const run of solidFillRuns(pts, s.topPattern, topSpacing, s.topLineAngle, j, path)) {
+    for (const run of solidFillRuns(pts, fill.pattern, fill.spacing, fill.angle, j, path)) {
       run.forEach(([x, y], i) => {
         const gap = last ? Math.hypot(x - last[0], y - last[1]) : Infinity;
-        pushFill(x, y, z, FEATURE_TOP, i === 0 && gap > 2.5 * topSpacing);
+        pushFill(x, y, z, fill.feature, i === 0 && gap > 2.5 * fill.spacing);
         last = [x, y];
       });
     }
   };
 
-  /** walls (and infill / solid top areas) of one layer of curves */
-  const printLayer = (base: Curve[], j: number, z: number, allTop: boolean) => {
+  /**
+   * Walls (and infill / solid top areas) of one layer of curves. `solid`: the whole layer is
+   * filled, as a top layer above the model or as a floor layer (every curve of the layer gets its
+   * walls and the fill stays inside them, so holes and separate parts stay as they are).
+   */
+  const printLayer = (base: Curve[], j: number, z: number, solid?: 'top' | 'floor') => {
+    plain = solid === 'floor';
     rec = { outer: [], inner: [] };
     recC = null;
     usedOff = new Map();
@@ -407,17 +453,17 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     // the extra walls, infill and top follow the outer wall as printed (textures moved it)
     const tb = base.map(texturedOf);
     const zr = z - zOff;
-    const tw = textures.length ? twistAngle(textures, zr, H) : 0;
+    const tw = tex.twist(zr, H);
     const main = base.reduce((a, c) => (Math.abs(c.area) > Math.abs(a.area) ? c : a), base[0]);
     twistNow = { a: tw, cx: main?.cx ?? 0, cy: main?.cy ?? 0 };
     if (!open)
       for (let i = 1; i < walls; i++) {
-        const wave = tb.map((c) => insetCurve(c, i * w)).filter((c): c is Curve => c !== null);
+        const wave = insetCurves(tb, i * w);
         if (!wave.length) break;
         printCurves(wave, z);
       }
-    const zone = allTop ? null : topZone(j);
-    if (allTop) printTop(tb, j, z, 'all');
+    const zone = solid ? null : topZone(j);
+    if (solid) printTop(tb, j, z, 'all', solid === 'floor' ? FLOOR_FILL : TOP_FILL);
     else {
       if (infillOn) printInfill(tb, j, z, zone);
       if (zone) printTop(tb, j, z, zone);
@@ -425,8 +471,18 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     below = { outer: new SegmentGrid(rec.outer), inner: new SegmentGrid(rec.inner) };
   };
 
-  for (let j = F; j < L; j++) printLayer(curvesOf(j), j, (j + 1) * h + zOff, false);
+  // floor: below the model (the outline of its first layer), or its first layers
+  const below0 = floorBelowLayers(s);
+  for (let t = 0; t < below0; t++) printLayer(curvesOf(0), t, (t + 1) * h, 'floor');
+  for (let j = 0; j < F; j++) printLayer(curvesOf(j), j, (j + 1) * h + zOff, 'floor');
+  plain = false;
+  if (s.pauseAfterFloor && below0 + F > 0) {
+    blendSeam(path, s); // before the pause, while the nozzle is still at the loop
+    path.pauseAt = path.count;
+  }
+  for (let j = F; j < L; j++) printLayer(curvesOf(j), j, (j + 1) * h + zOff);
   // top layers above the model: the outline of its last layer, raised
   if (s.topAbove)
-    for (let t = 0; t < T; t++) printLayer(curvesOf(L - 1), L + t, (L + t + 1) * h + zOff, true);
+    for (let t = 0; t < T; t++) printLayer(curvesOf(L - 1), L + t, (L + t + 1) * h + zOff, 'top');
+  blendSeam(path, s); // the last loop too
 }

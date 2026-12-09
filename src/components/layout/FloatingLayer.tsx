@@ -84,6 +84,14 @@ function FloatingWindow({ id, z }: { id: PanelId; z: number }) {
           >
             ⇥
           </button>
+          <button
+            type="button"
+            title="Dock at the bottom"
+            aria-label="Dock at the bottom"
+            onClick={() => setPlace(id, 'bottom')}
+          >
+            ⤓
+          </button>
         </span>
       </header>
       {!shut && (
@@ -137,6 +145,11 @@ export function FloatingLayer() {
             className={`${styles.zone} ${styles.zoneRight} ${drag.zone === 'right' ? styles.zoneOn : ''}`}
           >
             Dock right
+          </div>
+          <div
+            className={`${styles.zone} ${styles.zoneBottom} ${drag.zone === 'bottom' ? styles.zoneOn : ''}`}
+          >
+            Dock at the bottom
           </div>
           <div className={styles.ghost} style={{ left: drag.x + 12, top: drag.y + 12 }}>
             {PANEL_TITLES[drag.id]}

@@ -1,0 +1,101 @@
+.wrap {
+  margin: 12px 0 2px;
+}
+.label {
+  color: var(--dim);
+  margin-bottom: 2px;
+}
+.bar {
+  position: relative;
+  height: 14px;
+  margin: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: copy;
+  touch-action: none;
+}
+.stop {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--panel);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: ew-resize;
+}
+/* the selected stop: an accent ring, the same colour as the box with its settings */
+.stop.on {
+  box-shadow: 0 0 0 2px var(--accent);
+  z-index: 1;
+}
+.stop:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-2);
+}
+.ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 6px 6px;
+  color: var(--dim);
+  font-size: 11px;
+}
+/* the selected stop's settings: an inset box with an accent edge and a notch pointing up at
+   the stop (its position along the bar, --at, 0..1) */
+.selBox {
+  position: relative;
+  margin-top: 9px;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: 8px;
+  background: var(--field);
+}
+.selBox::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: clamp(6px, calc(6px + (100% - 12px) * var(--at) - 5px), calc(100% - 15px));
+  width: 9px;
+  height: 9px;
+  background: var(--field);
+  border-left: 1px solid var(--accent);
+  border-top: 1px solid var(--accent);
+  transform: rotate(45deg);
+}
+.selHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-size: 11.5px;
+}
+.selHead span:nth-child(2) {
+  flex: 1;
+}
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.remove {
+  background: none;
+  color: var(--dim);
+  border: 0;
+  font: inherit;
+  font-size: 11.5px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.remove:hover:not(:disabled) {
+  color: var(--bad);
+}
+.remove:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

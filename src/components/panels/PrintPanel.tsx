@@ -83,6 +83,28 @@ export function PrintPanel() {
               />
             </>
           )}
+          <Slider
+            label={F.seamBlend.label}
+            value={print.seamBlend}
+            min={0}
+            max={60}
+            step={1}
+            unit={F.seamBlend.unit}
+            hint="After each closed loop the nozzle goes over the start of the loop again for this distance without pushing clay, rising as it goes, so the end blends into the start. The clay is pulled back (retraction) only after that, when the nozzle is up, so it does not tear the bead. 0 = off."
+            onChange={(seamBlend) => setPrint({ seamBlend })}
+          />
+          {print.seamBlend > 0 && (
+            <Slider
+              label={F.seamBlendLift.label}
+              value={print.seamBlendLift}
+              min={0}
+              max={10}
+              step={0.1}
+              unit={F.seamBlendLift.unit}
+              hint="How far the nozzle rises over the seam blend (evenly, from the layer up)."
+              onChange={(seamBlendLift) => setPrint({ seamBlendLift })}
+            />
+          )}
         </Section>
       )}
       <Section title="Floor">

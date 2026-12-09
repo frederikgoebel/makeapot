@@ -11,11 +11,7 @@ export interface TexField {
     | 'count'
     | 'wavelength'
     | 'seed'
-    | 'angle'
-    | 'zc'
-    | 'width'
-    | 'hgt'
-    | 'rot';
+    | 'width';
   label: string;
   min: number;
   max: number;
@@ -66,6 +62,7 @@ export const REDUCE_HINTS = {
 };
 
 export const FIELDS: Record<TextureType, TexField[]> = {
+  group: [],
   reduce: [
     {
       key: 'ohAngle',
@@ -275,17 +272,6 @@ export const FIELDS: Record<TextureType, TexField[]> = {
       step: 1,
       unit: '°',
       hint: 'The next row of slings is turned this much around the object',
-    },
-  ],
-  decal: [
-    {
-      key: 'amplitude',
-      label: 'Relief',
-      min: -6,
-      max: 6,
-      step: 0.1,
-      unit: 'mm',
-      hint: "How far the picture's light areas stand out of the wall, in mm. Negative = they sink in.",
     },
   ],
   offset: [

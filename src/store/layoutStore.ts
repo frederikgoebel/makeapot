@@ -3,7 +3,8 @@ import { persist } from 'zustand/middleware';
 import { safeJsonStorage } from './storage';
 
 export type PanelId = 'project' | 'profiles' | 'model' | 'textures';
-export type DockSide = 'left' | 'right';
+export type DockSide = 'left' | 'right' | 'bottom';
+export const DOCK_SIDES: DockSide[] = ['left', 'right', 'bottom'];
 export type Place = DockSide | 'float';
 
 export interface FloatRect {
@@ -22,6 +23,9 @@ export const PANEL_TITLES: Record<PanelId, string> = {
 };
 export const MIN_DOCK = 240;
 export const MAX_DOCK = 760;
+/** the bottom dock's height, px */
+export const MIN_BOTTOM = 160;
+export const MAX_BOTTOM = 900;
 export const MIN_FLOAT = { w: 260, h: 160 };
 
 interface LayoutState {
@@ -29,7 +33,9 @@ interface LayoutState {
   rect: Record<PanelId, FloatRect>;
   /** the tab shown in each dock */
   active: Record<DockSide, PanelId | null>;
-  width: Record<DockSide, number>;
+  width: Record<'left' | 'right', number>;
+  /** height of the bottom dock */
+  height: number;
   /** stacking order of floating windows (last = on top) */
   stack: PanelId[];
   /** a dock folded to a thin strip at its side */
@@ -43,7 +49,8 @@ interface LayoutState {
   /** Make sure a panel is visible: select its tab, or raise its window. */
   showPanel: (id: PanelId) => void;
   activate: (side: DockSide, id: PanelId) => void;
-  setWidth: (side: DockSide, w: number) => void;
+  setWidth: (side: 'left' | 'right', w: number) => void;
+  setHeight: (h: number) => void;
   setRect: (id: PanelId, rect: Partial<FloatRect>) => void;
   raise: (id: PanelId) => void;
   reset: () => void;
@@ -60,10 +67,11 @@ const initial = () => ({
     PanelId,
     FloatRect
   >,
-  active: { left: 'model', right: null } as Record<DockSide, PanelId | null>,
+  active: { left: 'model', right: null, bottom: null } as Record<DockSide, PanelId | null>,
   width: { left: 420, right: 420 },
+  height: 360,
   stack: [] as PanelId[],
-  folded: { left: false, right: false } as Record<DockSide, boolean>,
+  folded: { left: false, right: false, bottom: false } as Record<DockSide, boolean>,
   shut: {} as Partial<Record<PanelId, boolean>>,
 });
 
@@ -76,7 +84,7 @@ function fixActive(
   active: Record<DockSide, PanelId | null>,
 ): Record<DockSide, PanelId | null> {
   const out = { ...active };
-  for (const side of ['left', 'right'] as const) {
+  for (const side of DOCK_SIDES) {
     const here = panelsIn(place, side);
     if (!out[side] || !here.includes(out[side] as PanelId)) out[side] = here[0] ?? null;
   }
@@ -84,6 +92,7 @@ function fixActive(
 }
 
 const clampW = (w: number) => Math.min(MAX_DOCK, Math.max(MIN_DOCK, Math.round(w)));
+const clampH = (h: number) => Math.min(MAX_BOTTOM, Math.max(MIN_BOTTOM, Math.round(h)));
 
 export const useLayoutStore = create<LayoutState>()(
   persist(
@@ -118,6 +127,7 @@ export const useLayoutStore = create<LayoutState>()(
       setShut: (id, shut) => set((s) => ({ shut: { ...s.shut, [id]: shut } })),
       activate: (side, id) => set((s) => ({ active: { ...s.active, [side]: id } })),
       setWidth: (side, w) => set((s) => ({ width: { ...s.width, [side]: clampW(w) } })),
+      setHeight: (h) => set({ height: clampH(h) }),
       setRect: (id, rect) =>
         set((s) => ({ rect: { ...s.rect, [id]: { ...s.rect[id], ...rect } } })),
       raise: (id) => set((s) => ({ stack: [...s.stack.filter((p) => p !== id), id] })),
@@ -132,6 +142,7 @@ export const useLayoutStore = create<LayoutState>()(
         rect: s.rect,
         active: s.active,
         width: s.width,
+        height: s.height,
         stack: s.stack,
         folded: s.folded,
         shut: s.shut,
@@ -144,7 +155,7 @@ export const useLayoutStore = create<LayoutState>()(
         const rect = { ...base.rect };
         for (const id of PANEL_ORDER) {
           const pl = p.place?.[id];
-          if (pl === 'left' || pl === 'right' || pl === 'float') place[id] = pl;
+          if (pl === 'left' || pl === 'right' || pl === 'bottom' || pl === 'float') place[id] = pl;
           const r = p.rect?.[id];
           if (r && [r.x, r.y, r.w, r.h].every(Number.isFinite)) rect[id] = r;
         }
@@ -154,8 +165,9 @@ export const useLayoutStore = create<LayoutState>()(
           rect,
           active: fixActive(place, { ...base.active, ...p.active }),
           width: { left: clampW(p.width?.left ?? 420), right: clampW(p.width?.right ?? 420) },
+          height: clampH(p.height ?? 360),
           stack: (p.stack ?? []).filter((id) => PANEL_ORDER.includes(id) && place[id] === 'float'),
-          folded: { left: !!p.folded?.left, right: !!p.folded?.right },
+          folded: { left: !!p.folded?.left, right: !!p.folded?.right, bottom: !!p.folded?.bottom },
           shut: Object.fromEntries(PANEL_ORDER.map((id) => [id, !!p.shut?.[id]])),
         };
       },

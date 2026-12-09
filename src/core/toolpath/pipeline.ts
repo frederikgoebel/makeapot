@@ -1,3 +1,4 @@
+import { programFor } from '../textures/program';
 import { FEATURE_WALL, type SliceSettings, type ToolpathResult } from '../types';
 import type { Pt } from './infill';
 import { addFloor } from './floor';
@@ -103,7 +104,7 @@ export function runPipeline(
   const set: RingSet = { ...base, warnings: [...base.warnings] };
   if (s.mode === 'normal' || s.topCurves === 'follow') {
     const where = s.mode === 'normal' ? 'in Standard layers mode' : 'with “Follow the top”';
-    if (s.textures.some((t) => t.enabled && t.type === 'reduce'))
+    if (programFor(s).staged)
       set.warnings.push(`The “Reduce overhangs” texture has no effect ${where}.`);
     if (s.ohReduce && s.mode === 'normal')
       set.warnings.push('“Reduce overhangs” of the model has no effect in Standard layers mode.');
@@ -120,7 +121,7 @@ export function runPipeline(
     if (s.topCurves === 'follow') set.warnings.push(...addVariableWall(wall, set, s, pos));
     else addWall(wall, set, s);
     // only when a texture moves the wall (blobs and flow leave it where it is)
-    const moves = s.textures.some((t) => t.enabled && t.type !== 'blobs' && t.type !== 'flow');
+    const moves = programFor(s).moves;
     if (moves) outline = firstLoop(wall, s.layerHeight);
   }
 
@@ -133,8 +134,11 @@ export function runPipeline(
   } else {
     path = new PathBuilder(s, Math.ceil(set.N * (set.layers + 4) * 1.3));
     set.warnings = [...base.warnings];
-    addFloor(path, set, s, outline);
-    if (s.pauseAfterFloor && floorLayerCount(s) > 0) path.pauseAt = path.count;
+    // Standard layers print their floor layers themselves (every curve of the layer, holes open)
+    if (!solid) {
+      addFloor(path, set, s, outline);
+      if (s.pauseAfterFloor && floorLayerCount(s) > 0) path.pauseAt = path.count;
+    }
     const floorWarnings = [...set.warnings];
     set.warnings = [...floorWarnings, ...wallWarnings];
     if (cache) {

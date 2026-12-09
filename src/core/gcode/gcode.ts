@@ -5,6 +5,7 @@ import {
   FEATURE_TOP,
   FEATURE_TRAVEL,
   FEATURE_WALL,
+  FEATURE_WIPE,
   type SliceSettings,
   type ToolpathResult,
 } from '../types';
@@ -21,12 +22,13 @@ const FEATURE_NAME: Record<number, string> = {
   [FEATURE_WALL]: 'WALL',
   [FEATURE_TOP]: 'TOP',
   [FEATURE_INFILL]: 'FILL',
+  [FEATURE_WIPE]: 'SEAM-BLEND',
 };
 
 /**
  * Marlin/RepRap-style G-code. Clay is pushed by the E axis (absolute extrusion);
  * E per mm = programmed bead volume per mm / area of an imaginary filament of diameter eDia.
- * No retraction, no z-hop.
+ * Retraction before longer travel moves (after a seam blend: once the nozzle has risen).
  */
 export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'): string {
   const filamentArea = Math.PI * (s.eDia / 2) ** 2;
@@ -131,6 +133,9 @@ export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'):
     if (fPart) lastF = F;
     if (f === FEATURE_TRAVEL) {
       out.push(`G0 X${X(x)} Y${Y(y)} Z${fmt(z)}${fPart}`);
+    } else if (f === FEATURE_WIPE) {
+      // seam blend: over the start of the loop again, rising, without pushing clay
+      out.push(`G1 X${X(x)} Y${Y(y)} Z${fmt(z)}${fPart}`);
     } else {
       const len = Math.hypot(x - xyz[3 * i - 3], y - xyz[3 * i - 2], z - xyz[3 * i - 1]);
       // thinner or thicker layers (follow the top) carry less or more clay per mm

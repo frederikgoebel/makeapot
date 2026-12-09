@@ -3,6 +3,7 @@ import { buildGcode } from '../src/core/gcode/gcode';
 import { runPipeline } from '../src/core/toolpath/pipeline';
 import { DEFAULT_PATTERN, patternMask } from '../src/core/textures/noise';
 import { scaleTextureLengths } from '../src/core/textures/scaleTextures';
+import { DEFAULT_PLACEMENT } from '../src/core/textures/placement';
 import { radialOffset, type TexCtx } from '../src/core/textures/textures';
 import { newTexture } from '../src/domain/print';
 import { useSettingsStore } from '../src/store/settingsStore';
@@ -33,9 +34,15 @@ describe('scale textures with the model', () => {
     expect(w2.from).toBe(wave.from);
     const twist = { ...newTexture('twist'), amplitude: 90 };
     expect(scaleTextureLengths(twist, 2).amplitude).toBe(90); // degrees
-    const decal = { ...newTexture('decal'), zc: 50, width: 40, hgt: 30, angle: 45 };
-    const d2 = scaleTextureLengths(decal, 1.5);
-    expect([d2.zc, d2.width, d2.hgt, d2.angle]).toEqual([75, 60, 45, 45]);
+    const place = { ...DEFAULT_PLACEMENT, zc: 50, width: 40, hgt: 30, angle: 45 };
+    const pic = {
+      ...newTexture('offset'),
+      pattern: { ...DEFAULT_PATTERN, kind: 'image' as const, place },
+    };
+    const p2 = scaleTextureLengths(pic, 1.5).pattern!.place!;
+    expect([p2.zc, p2.width, p2.hgt, p2.angle]).toEqual([75, 60, 45, 45]);
+    const sling = { ...newTexture('sling'), width: 10 };
+    expect(scaleTextureLengths(sling, 2).width).toBe(20);
     const masked = { ...newTexture('fuzzy'), maskPattern: { ...DEFAULT_PATTERN, scale: 20 } };
     expect(scaleTextureLengths(masked, 0.5).maskPattern?.scale).toBe(10);
     expect(scaleTextureLengths(wave, 1)).toBe(wave);
@@ -110,17 +117,15 @@ describe('offset everywhere', () => {
   });
 });
 
-describe('decal with a painted mask', () => {
-  it('the mask limits the decal', () => {
+describe('a picture offset with a painted mask', () => {
+  it('the mask limits it', () => {
     const img = { width: 2, height: 2, data: new Uint8Array([255, 255, 255, 255]) };
+    const place = { ...DEFAULT_PLACEMENT, zc: 40, width: 400, hgt: 60, angle: 0 };
     const decal = {
-      ...newTexture('decal'),
+      ...newTexture('offset'),
       amplitude: 2,
-      image: img,
-      zc: 40,
-      width: 400,
-      hgt: 60,
-      angle: 0,
+      pattern: { ...DEFAULT_PATTERN, kind: 'image' as const, place },
+      patternImage: img,
     };
     const W = 64;
     const none = { width: W, height: W, data: new Uint8Array(W * W) };

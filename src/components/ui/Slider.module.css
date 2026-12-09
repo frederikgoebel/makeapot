@@ -1,13 +1,23 @@
+/* the row's width decides the layout (container query below) */
+.wrap {
+  container-type: inline-size;
+}
+/* narrow: label and value on one line, the slider below */
 .row {
   display: grid;
   grid-template-columns: 1fr auto;
   column-gap: 8px;
   align-items: center;
-  margin: 8px 0 2px;
+  margin: 12px 0 2px;
 }
 
 .label {
   color: var(--dim);
+  transition: color 0.12s;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .value {
@@ -18,14 +28,15 @@
 }
 
 .num {
-  width: 68px;
+  width: 58px;
   background: var(--field);
   color: var(--text);
   border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 3px 6px;
+  border-radius: 7px;
+  padding: 2px 5px;
   text-align: right;
   font: inherit;
+  font-size: 12px;
 }
 
 .unit {
@@ -39,7 +50,31 @@
   width: 100%;
   margin: 2px 0 0;
 }
+
+/* wide enough: label, slider and value in one line (labels are at most 20 characters) */
+@container (min-width: 320px) {
+  .row {
+    grid-template-columns: 128px minmax(60px, 1fr) auto;
+    column-gap: 10px;
+    margin: 10px 0 2px;
+  }
+  .range {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+  }
+  .value {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
 .num::placeholder {
   color: var(--text);
   font-style: italic;
+}
+
+/* hovering (or using) the slider row: the label lights up in the blue */
+.row:hover .label,
+.row:focus-within .label {
+  color: var(--accent-ink);
 }

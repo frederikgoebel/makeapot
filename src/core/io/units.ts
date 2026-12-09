@@ -67,6 +67,27 @@ export function guessUnits(b: Bounds, bed: BedSize, buildHeight: number): UnitGu
   return { ask, guess: best, options };
 }
 
+/**
+ * How a picked option is applied: units are converted into the model itself (a prescale), but
+ * "Scale to fit" is the Scale setting on top of the nearest unit, so it can be changed later
+ * like any scale. `scalePct` within the Scale setting's range (10..400 %).
+ */
+export function unitsAndScale(o: UnitOption): { factor: number; scalePct: number } {
+  if (o.id !== 'fit') return { factor: o.factor, scalePct: 100 };
+  let best = { factor: o.factor, scalePct: 100 };
+  let bestScore = Infinity;
+  for (const u of FIXED) {
+    const pct = (o.factor / u.factor) * 100;
+    if (pct < 10 || pct > 400) continue;
+    const score = Math.abs(Math.log(pct / 100));
+    if (score < bestScore) {
+      bestScore = score;
+      best = { factor: u.factor, scalePct: Math.round(pct * 10) / 10 };
+    }
+  }
+  return best;
+}
+
 export function scaleMesh(pos: Float32Array, factor: number): Float32Array {
   if (factor === 1) return pos;
   const out = new Float32Array(pos.length);

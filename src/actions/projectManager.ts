@@ -1,4 +1,5 @@
 import { bundleProjects, splitProjects } from '../domain/bundle';
+import { paintedMask } from '../core/textures/mask';
 import { readProject, writeProject, type ProjectData } from '../domain/project';
 import {
   defaultBackend,
@@ -81,8 +82,7 @@ export function renderProjectIcon(p: ProjectData): ProjectIcon | undefined {
   try {
     const textures = p.textures.map((t) => ({
       ...t,
-      mask: p.masks[t.id] ?? null,
-      image: p.images[t.id] ?? null,
+      mask: paintedMask(t, p.masks[t.id]),
       maskImage: p.images[`${t.id}~mask`] ?? null,
       patternImage: p.images[`${t.id}~pat`] ?? null,
     }));
@@ -529,8 +529,7 @@ export async function slicePreviewProject(
   if (!p.raw) throw new Error('This project has no model yet.');
   const textures = p.textures.map((t) => ({
     ...t,
-    mask: p.masks[t.id] ?? null,
-    image: p.images[t.id] ?? null,
+    mask: paintedMask(t, p.masks[t.id]),
     maskImage: p.images[`${t.id}~mask`] ?? null,
     patternImage: p.images[`${t.id}~pat`] ?? null,
   }));

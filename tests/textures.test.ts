@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createMask, sampleMask, Stroke } from '../src/core/textures/mask';
+import { sampleImage, sampleImageArea } from '../src/core/textures/mask';
 import { blobLift, dwellSeconds, radialOffset, type TexCtx } from '../src/core/textures/textures';
 import { runPipeline } from '../src/core/toolpath/pipeline';
 import type { Mask, TextureLayer } from '../src/core/types';
 import { ONE_SIDE, BRIDGE_BACK, newTexture } from '../src/domain/print';
 import { cylinder, testSettings } from './helpers';
+import { decalToOffset } from '../src/domain/legacyDecal';
+import { DEFAULT_PATTERN } from '../src/core/textures/noise';
 
 const ctx = (o: Partial<TexCtx> = {}): TexCtx => ({
   z: 30,
@@ -55,51 +57,32 @@ describe('texture stacking', () => {
   });
 });
 
-describe('brush strokes', () => {
-  const stamp = (s: Stroke, x: number, opacity = 1, hardness = 0.5) =>
-    s.stamp(x, 0, 30, 60, { radius: 10, hardness, opacity, erase: false });
-  it('fades toward the edge and respects opacity', () => {
-    const m = createMask(0);
-    stamp(new Stroke(m), 20, 0.5);
-    const centre = sampleMask(m, 0.5, 0.5);
-    const edge = sampleMask(m, 0.5 + 9 / 20 / (2 * Math.PI), 0.5);
-    expect(centre).toBeCloseTo(0.5, 1);
-    expect(edge).toBeLessThan(centre * 0.6);
-  });
-  it('does not pile up inside one stroke, but builds up across strokes', () => {
-    const m = createMask(0);
-    const s = new Stroke(m);
-    for (let i = 0; i < 20; i++) stamp(s, 20, 0.4);
-    expect(sampleMask(m, 0.5, 0.5)).toBeCloseTo(0.4, 1);
-    stamp(new Stroke(m), 20, 0.4);
-    expect(sampleMask(m, 0.5, 0.5)).toBeCloseTo(0.8, 1);
-  });
-  it('adds up: five strokes at 20 % give 100 %', () => {
-    const m = createMask(0);
-    for (let i = 0; i < 5; i++) stamp(new Stroke(m), 20, 0.2, 1);
-    expect(sampleMask(m, 0.5, 0.5)).toBeGreaterThan(0.99);
-  });
-  it('erases toward zero', () => {
-    const m = createMask(255);
-    new Stroke(m).stamp(20, 0, 30, 60, { radius: 10, hardness: 0.5, opacity: 0.5, erase: true });
-    expect(sampleMask(m, 0.5, 0.5)).toBeCloseTo(0.5, 1);
-  });
+/** An old decal, as stored before the Decal texture was removed, converted to an Offset texture. */
+const oldDecal = (o: Record<string, unknown>, picture: Mask): TextureLayer => ({
+  ...decalToOffset({ ...newTexture('offset'), type: 'decal', invert: false, rot: 0, ...o }),
+  patternImage: picture,
 });
 
-describe('decal', () => {
+describe('an old decal (now an Offset texture with an image pattern)', () => {
   it('raises the surface where the image is bright, and only inside its footprint', () => {
     // left half black, right half white
     const image: Mask = { width: 2, height: 1, data: Uint8Array.from([0, 255]) };
-    const d = tex('decal', { amplitude: 2, angle: 0, zc: 30, width: 20, hgt: 20, image });
+    const d = oldDecal({ amplitude: 2, angle: 0, zc: 30, width: 20, hgt: 20 }, image);
+    expect(d.type).toBe('offset');
+    expect(d.pattern?.kind).toBe('image');
     expect(radialOffset([d], ctx({ ang: (0.2 / 20) * 5, z: 30 }))).toBeGreaterThan(1); // right half
     expect(radialOffset([d], ctx({ ang: -5 / 20, z: 30 }))).toBeCloseTo(0);
     expect(radialOffset([d], ctx({ ang: 0, z: 80 }))).toBe(0);
     expect(radialOffset([d], ctx({ ang: Math.PI, z: 30 }))).toBe(0);
-    expect(radialOffset([{ ...d, invert: true }], ctx({ ang: -5 / 20 }))).toBeGreaterThan(1);
+    const inv = oldDecal(
+      { amplitude: 2, angle: 0, zc: 30, width: 20, hgt: 20, invert: true },
+      image,
+    );
+    expect(radialOffset([inv], ctx({ ang: -5 / 20 }))).toBeGreaterThan(1);
   });
   it('changes the print path only where it sits', () => {
     const image: Mask = { width: 1, height: 1, data: Uint8Array.from([255]) };
-    const d = tex('decal', { amplitude: 3, angle: 0, zc: 30, width: 20, hgt: 20, image });
+    const d = oldDecal({ amplitude: 3, angle: 0, zc: 30, width: 20, hgt: 20 }, image);
     const a = runPipeline(cylinder(), testSettings());
     const b = runPipeline(cylinder(), testSettings({ textures: [d] }));
     let max = 0;
@@ -107,6 +90,17 @@ describe('decal', () => {
       max = Math.max(max, Math.hypot(b.xyz[3 * i], b.xyz[3 * i + 1]) - 20);
     expect(max).toBeGreaterThan(2.5);
     expect(b.stats.lengthMm).toBeGreaterThan(a.stats.lengthMm);
+  });
+  it('outside the picture it does not replace what is below', () => {
+    const image: Mask = { width: 1, height: 1, data: Uint8Array.from([255]) };
+    const d = { ...oldDecal({ amplitude: 3, angle: 0, zc: 30, width: 20, hgt: 20 }, image) };
+    const base = tex('offset', {
+      amplitude: 1,
+      pattern: { ...DEFAULT_PATTERN, kind: 'everywhere' },
+    });
+    const at = ctx({ ang: 0, z: 50 }); // above the picture
+    expect(radialOffset([base], at)).toBeCloseTo(1, 6);
+    expect(radialOffset([base, { ...d, blend: 'replace' }], at)).toBeCloseTo(1, 6);
   });
 });
 
@@ -329,5 +323,35 @@ describe('mask by layer above', () => {
     };
     expect(dwellAt(20)).toBe(0); // below the band
     expect(dwellAt(40)).toBeGreaterThan(0); // inside it (where the wave is not at zero)
+  });
+});
+
+describe('pictures are averaged over what a path point covers', () => {
+  it('a fine checker averages to grey instead of picking single pixels', () => {
+    const W = 64;
+    const data = new Uint8Array(W * W);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) data[y * W + x] = (x + y) % 2 ? 255 : 0;
+    const img: Mask = { width: W, height: W, data };
+    // a point covering 4 x 4 pixels
+    for (const [u, v] of [
+      [0.3, 0.4],
+      [0.51, 0.77],
+      [0.123, 0.6],
+    ])
+      expect(sampleImageArea(img, u, v, 4 / W, 4 / W)).toBeCloseTo(0.5, 1);
+    // under a pixel: the bilinear sample
+    expect(sampleImageArea(img, 0.3, 0.4, 0.1 / W, 0.1 / W)).toBeCloseTo(
+      sampleImage(img, 0.3, 0.4),
+      6,
+    );
+  });
+  it('a hard edge becomes a ramp one point wide', () => {
+    const W = 200;
+    const data = new Uint8Array(W);
+    for (let x = W / 2; x < W; x++) data[x] = 255;
+    const img: Mask = { width: W, height: 1, data };
+    expect(sampleImageArea(img, 0.5, 0.5, 0.1, 0)).toBeCloseTo(0.5, 3);
+    expect(sampleImageArea(img, 0.525, 0.5, 0.1, 0)).toBeCloseTo(0.75, 3);
+    expect(sampleImageArea(img, 0.6, 0.5, 0.1, 0)).toBeCloseTo(1, 3);
   });
 });

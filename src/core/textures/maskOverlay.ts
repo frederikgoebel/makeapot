@@ -2,14 +2,14 @@ import { curvatureAt } from '../geometry/contour';
 import { meshHeight } from '../geometry/mesh';
 import { buildRings, type RingSet } from '../toolpath/rings';
 import type { Mask, MaskPattern, SliceSettings, TextureLayer } from '../types';
-import { angleU, blurredImage, sampleImage, sampleMask } from './mask';
+import { angleU, paintedMask, paintOnly } from './mask';
+import { paintAt, shellFor } from './paint';
 
 /** Resolution of the masks drawn on the model (finer than the painted masks: sharper edges). */
 export const OVERLAY_W = 512;
 export const OVERLAY_H = 512;
 const MASK_W = OVERLAY_W;
 const MASK_H = OVERLAY_H;
-import { placedUV, type ImagePlacement } from './placement';
 import { patternMask } from './noise';
 
 const ROWS = 128;
@@ -61,25 +61,39 @@ function ringOrder(lk: Lookup, j: number) {
   return (lk.order[j] = { idx, u });
 }
 
-/** The ring point seen from the Z axis at angle u (0..1), the way painted masks are mapped. */
-function pointAtU(lk: Lookup, j: number, u: number): number {
+/**
+ * Where ring j is seen from the Z axis at angle u (0..1), the way painted masks are mapped:
+ * between the two ring points around that angle (interpolated, so the result does not jump from
+ * point to point), and the nearer of the two (for its curvature).
+ */
+function pointAtU(lk: Lookup, j: number, u: number): { x: number; y: number; k: number } {
   const { idx, u: us } = ringOrder(lk, j);
+  const n = us.length;
   let lo = 0;
-  let hi = us.length;
+  let hi = n;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (us[mid] < u) lo = mid + 1;
     else hi = mid;
   }
-  const a = lo % us.length;
-  const b = (lo - 1 + us.length) % us.length;
-  const da = Math.abs(us[a] - u);
-  const db = Math.abs(us[b] - u);
-  return idx[Math.min(da, 1 - da) <= Math.min(db, 1 - db) ? a : b];
+  const a = lo % n; // first at or after u (wrapping)
+  const b = (lo - 1 + n) % n; // last before u
+  const ua = us[a] + (lo >= n ? 1 : 0);
+  const ub = us[b] - (lo === 0 ? 1 : 0);
+  const span = ua - ub;
+  const t = span > 1e-12 ? (u - ub) / span : 0;
+  const xy = lk.set.rings[j].xy;
+  const ka = idx[a];
+  const kb = idx[b];
+  return {
+    x: xy[2 * kb] + (xy[2 * ka] - xy[2 * kb]) * t,
+    y: xy[2 * kb + 1] + (xy[2 * ka + 1] - xy[2 * kb + 1]) * t,
+    k: t >= 0.5 ? ka : kb,
+  };
 }
 
 /** Point of the sliced surface seen at a texel: its angle, radius and curvature around its layer. */
-interface TexelCtx {
+export interface TexelCtx {
   ang: number;
   rad: number;
   z: number;
@@ -87,9 +101,67 @@ interface TexelCtx {
   u: number;
   v: number;
   curv: number;
+  /** what one texel covers along the wall and up, mm (pictures are averaged over it) */
+  step: number;
+  lh: number;
 }
 
-/** Fill an unwrapped texture (OVERLAY_W x OVERLAY_H) (x = angle around Z, y = height) with f at every texel. */
+/**
+ * Any value over the wall, unwrapped: w x h values (x = angle around Z, y = height from the
+ * bottom row up), each judged at the point of the sliced contour seen at that angle and height.
+ * Null when the model cannot be sliced.
+ */
+export function unwrapField(
+  mesh: Float32Array,
+  s: SliceSettings,
+  f: (c: TexelCtx) => number,
+  w: number,
+  h: number,
+  curved: boolean,
+  step = 2,
+): Float32Array | null {
+  const lk = lookupFor(mesh, s, step);
+  if (!lk) return null;
+  const data = new Float32Array(w * h);
+  const { set, rowH } = lk;
+  const H = set.zmax;
+  for (let jj = 0; jj < h; jj++) {
+    const v = (jj + 0.5) / h;
+    const z = v * H;
+    // between the two rings around this height (no steps from ring to ring)
+    const fj = Math.min(set.layers - 1, Math.max(0, z / rowH - 0.5));
+    const j0 = Math.floor(fj);
+    const j1 = Math.min(set.layers - 1, j0 + 1);
+    const wt = fj - j0;
+    const r0 = set.rings[j0];
+    const r1 = set.rings[j1];
+    const cx = r0.cx + (r1.cx - r0.cx) * wt;
+    const cy = r0.cy + (r1.cy - r0.cy) * wt;
+    const near = wt < 0.5 ? j0 : j1;
+    for (let ii = 0; ii < w; ii++) {
+      const u = (ii + 0.5) / w;
+      const p0 = pointAtU(lk, j0, u);
+      const p1 = j1 === j0 ? p0 : pointAtU(lk, j1, u);
+      const x = p0.x + (p1.x - p0.x) * wt;
+      const y = p0.y + (p1.y - p0.y) * wt;
+      const rn = set.rings[near];
+      data[jj * w + ii] = f({
+        ang: Math.atan2(y - cy, x - cx),
+        rad: Math.hypot(x - cx, y - cy),
+        z,
+        H,
+        u,
+        v,
+        curv: curved ? curvatureAt(rn.nxy, (near === j0 ? p0 : p1).k, set.N, rn.perimeter) : 0,
+        step: (2 * Math.PI * Math.hypot(x, y)) / w,
+        lh: H / h,
+      });
+    }
+  }
+  return data;
+}
+
+/** Fill an unwrapped texture (MASK_W x MASK_H bytes) with f (0..1) at every texel. */
 function rasterize(
   mesh: Float32Array,
   s: SliceSettings,
@@ -98,32 +170,10 @@ function rasterize(
   f: (c: TexelCtx) => number,
 ): Uint8Array {
   const data = new Uint8Array(MASK_W * MASK_H).fill(255);
-  const lk = lookupFor(mesh, s, step);
-  if (!lk) return data;
-  const { set, rowH } = lk;
-  const H = set.zmax;
-  for (let jj = 0; jj < MASK_H; jj++) {
-    const v = (jj + 0.5) / MASK_H;
-    const z = v * H;
-    const j = Math.min(set.layers - 1, Math.max(0, Math.round(z / rowH - 0.5)));
-    const r = set.rings[j];
-    for (let ii = 0; ii < MASK_W; ii++) {
-      const u = (ii + 0.5) / MASK_W;
-      const k = pointAtU(lk, j, u);
-      const x = r.xy[2 * k];
-      const y = r.xy[2 * k + 1];
-      const m = f({
-        ang: Math.atan2(y - r.cy, x - r.cx),
-        rad: Math.hypot(x - r.cx, y - r.cy),
-        z,
-        H,
-        u,
-        v,
-        curv: curved ? curvatureAt(r.nxy, k, set.N, r.perimeter) : 0,
-      });
-      data[jj * MASK_W + ii] = Math.round(255 * Math.min(1, Math.max(0, m)));
-    }
-  }
+  const vals = unwrapField(mesh, s, f, MASK_W, MASK_H, curved, step);
+  if (!vals) return data;
+  for (let i = 0; i < vals.length; i++)
+    data[i] = Math.round(255 * Math.min(1, Math.max(0, vals[i])));
   return data;
 }
 
@@ -151,55 +201,74 @@ export function patternTexture(
   return data;
 }
 
-/** A decal unwrapped the same way: its picture (bright = raised) where it sits, 0 elsewhere. */
-export function decalTexture(
-  mesh: Float32Array,
-  s: SliceSettings,
-  place: ImagePlacement,
-  image: Mask,
-  invert: boolean,
-): Uint8Array {
-  return rasterize(mesh, s, 2, false, (c) => {
-    const uv = placedUV(place, c.ang, c.rad, c.z);
-    if (!uv) return 0;
-    const g = sampleImage(blurredImage(image, place.blur), uv[0], uv[1]);
-    // a little tint across the whole picture so dark parts still show where it is
-    return 0.2 + 0.8 * (invert ? 1 - g : g);
-  });
-}
+/** An Offset texture's own pattern, when it does not cover everything (it shows with the mask). */
+export const ownPattern = (t: TextureLayer): MaskPattern | null =>
+  t.type === 'offset' && t.pattern && t.pattern.kind !== 'everywhere' ? t.pattern : null;
 
 /** Whether a texture is limited by a painted mask or a pattern at all. */
 export const hasMask = (t: TextureLayer, painted: Mask | undefined): boolean =>
-  Boolean(painted) || Boolean(t.maskPattern);
+  paintOnly(t, painted) || Boolean(t.maskPattern) || ownPattern(t) !== null;
 
 /**
- * Where a texture applies by its masks (painted times pattern), unwrapped like a painted mask;
- * 255 everywhere when it has neither.
+ * Where a texture applies by its masks (painted times mask pattern; an Offset texture also times
+ * its own pattern), as a volume over the model's paint box (paint.ts): filled in next to the
+ * surface (the shell), where the model view reads it; 255 there when it has no mask.
  */
-export function effectiveMask(
+export function effectiveVolume(
   mesh: Float32Array,
   s: SliceSettings,
   t: TextureLayer,
   painted: Mask | undefined,
-  patternImage: Mask | null | undefined,
+  maskImage: Mask | null | undefined,
+  patternImage?: Mask | null,
 ): Uint8Array {
-  const pat = t.maskPattern ? patternTexture(mesh, s, t.maskPattern, patternImage) : null;
-  const out = new Uint8Array(MASK_W * MASK_H);
-  for (let jj = 0; jj < MASK_H; jj++)
-    for (let ii = 0; ii < MASK_W; ii++) {
-      const i = jj * MASK_W + ii;
-      const p = painted ? sampleMask(painted, (ii + 0.5) / MASK_W, (jj + 0.5) / MASK_H) : 1;
-      out[i] = Math.round(p * (pat ? pat[i] : 255));
+  const shell = shellFor(mesh);
+  const { dims, frame, list } = shell;
+  const pat = t.maskPattern ? patternTexture(mesh, s, t.maskPattern, maskImage) : null;
+  // a mask that is not used (applies everywhere in its range) does not count
+  painted = paintedMask(t, painted) ?? undefined;
+  const own = ownPattern(t);
+  // an image pattern without its picture yet pushes nothing out
+  const ownPat = !own
+    ? null
+    : own.kind === 'image' && !patternImage
+      ? new Uint8Array(MASK_W * MASK_H)
+      : patternTexture(mesh, s, own, patternImage);
+  const same =
+    painted && painted.width === dims.nx && painted.height === dims.ny && painted.depth === dims.nz;
+  const out = new Uint8Array(dims.nx * dims.ny * dims.nz);
+  const sx = (2 * frame.ext) / dims.nx;
+  const sy = (2 * frame.ext) / dims.ny;
+  const sz = frame.H / dims.nz;
+  const plane = dims.nx * dims.ny;
+  for (let n = 0; n < list.length; n++) {
+    const idx = list[n];
+    const k = Math.floor(idx / plane);
+    const j = Math.floor((idx - k * plane) / dims.nx);
+    const i = idx - k * plane - j * dims.nx;
+    const x = (i + 0.5) * sx - frame.ext;
+    const y = (j + 0.5) * sy - frame.ext;
+    const z = (k + 0.5) * sz;
+    let v = 255;
+    if (painted) v = same ? painted.data[idx] : Math.round(255 * paintAt(painted, frame, x, y, z));
+    if (v > 0 && (pat || ownPat)) {
+      const ii = Math.min(MASK_W - 1, Math.floor(angleU(x, y) * MASK_W));
+      const jj = Math.min(MASK_H - 1, Math.max(0, Math.floor((z / frame.H) * MASK_H)));
+      const q = jj * MASK_W + ii;
+      if (pat) v = (v * pat[q]) / 255;
+      if (ownPat) v = (v * ownPat[q]) / 255;
     }
+    out[idx] = Math.round(v);
+  }
   return out;
 }
 
 /** Rows of the layer-centre table (height 0..model height). */
-export const CENTRE_ROWS = 256;
+export const CENTRE_ROWS = 1024;
 
 /**
  * The sliced layer's centre at every height, as RGBA floats (x, y, 0, 1) per row: pictures
- * (decals, image masks) are placed around it, so the model view can draw them per pixel exactly
+ * (image patterns) are placed around it, so the model view can draw them per pixel exactly
  * where the slicer puts them.
  */
 export function centreTable(mesh: Float32Array, s: SliceSettings): Float32Array {
@@ -209,9 +278,15 @@ export function centreTable(mesh: Float32Array, s: SliceSettings): Float32Array 
     out[4 * jj + 3] = 1;
     if (!lk) continue;
     const z = ((jj + 0.5) / CENTRE_ROWS) * lk.set.zmax;
-    const j = Math.min(lk.set.layers - 1, Math.max(0, Math.round(z / lk.rowH - 0.5)));
-    out[4 * jj] = lk.set.rings[j].cx;
-    out[4 * jj + 1] = lk.set.rings[j].cy;
+    // between the two rings around this height (no steps from ring to ring)
+    const fj = Math.min(lk.set.layers - 1, Math.max(0, z / lk.rowH - 0.5));
+    const j0 = Math.floor(fj);
+    const j1 = Math.min(lk.set.layers - 1, j0 + 1);
+    const w = fj - j0;
+    const a = lk.set.rings[j0];
+    const b = lk.set.rings[j1];
+    out[4 * jj] = a.cx + (b.cx - a.cx) * w;
+    out[4 * jj + 1] = a.cy + (b.cy - a.cy) * w;
   }
   return out;
 }

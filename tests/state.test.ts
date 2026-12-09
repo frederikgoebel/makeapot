@@ -1,24 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { angleU, createMask, invertMask, sampleMask, stampBrush } from '../src/core/textures/mask';
+import { angleU, createMask, invertMask } from '../src/core/textures/mask';
 import { BUILTIN_PROFILES, DEFAULT_SELECTION } from '../src/domain/profiles';
 import { activeProfile, useSettingsStore } from '../src/store/settingsStore';
 
 describe('painted masks', () => {
-  it('stamps a round brush on the surface and erases it again', () => {
-    const m = createMask(0);
-    stampBrush(m, 30, 0, 50, 10, 100, false); // at angle 0 => u = 0.5
-    expect(sampleMask(m, 0.5, 0.5)).toBeGreaterThan(0.95);
-    expect(sampleMask(m, 0.5, 0.9)).toBe(0);
-    expect(sampleMask(m, 0.0, 0.5)).toBe(0);
-    stampBrush(m, 30, 0, 50, 10, 100, true);
-    expect(sampleMask(m, 0.5, 0.5)).toBe(0);
-  });
-
-  it('wraps around the seam of the angle axis', () => {
-    const m = createMask(0);
-    stampBrush(m, -30, 0.001, 50, 10, 100, false); // atan2 ~ pi => u ~ 1.0 / 0.0
-    expect(sampleMask(m, 0.999, 0.5)).toBeGreaterThan(0.8);
-    expect(sampleMask(m, 0.001, 0.5)).toBeGreaterThan(0.8);
+  it('reads angles around the Z axis', () => {
     expect(angleU(1, 0)).toBeCloseTo(0.5);
   });
 

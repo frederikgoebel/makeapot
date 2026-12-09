@@ -211,6 +211,8 @@ export function resolveSliceSettings(
     topLineAngle: print.topLineAngle,
     topSpacingPct: print.topSpacingPct,
     topAbove: print.topAbove,
+    seamBlend: print.seamBlend,
+    seamBlendLift: print.seamBlendLift,
     retractDistance: clay.retractDistance,
     retractSpeed: clay.retractSpeed,
     zHop: printer.zHop,

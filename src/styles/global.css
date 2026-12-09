@@ -87,6 +87,13 @@ input[type='text'] {
   padding: 4px 10px;
   width: 100%;
 }
+/* dropdowns: compact (about 22 px high) */
+select {
+  padding: 2px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.3;
+}
 
 select:hover {
   background-color: var(--control-hover, var(--panel-3));
@@ -99,6 +106,18 @@ input[type='text'] {
 input[type='checkbox'],
 input[type='radio'] {
   accent-color: var(--accent);
+  /* no browser margin: lines up with the text next to it */
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  vertical-align: middle;
+}
+/* a checkbox with its text: centred on each other (no specificity: component styles win) */
+:where(label:has(> input[type='checkbox']), label:has(> input[type='radio'])) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 
 /* sliders: the browser's own, filled in the primary colour */

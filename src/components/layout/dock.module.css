@@ -6,8 +6,14 @@
   min-height: 0;
 }
 .left,
-.right {
+.right,
+.bottom {
   border: 0;
+}
+/* the bottom dock: under the view, as wide as the space between the side docks */
+.bottom {
+  flex: none;
+  min-width: 0;
 }
 /* folder tabs on the frame, above the panel (see ui/tabs.module.css) */
 .tabs {
@@ -41,6 +47,15 @@
 }
 .gripLeft {
   left: -4px;
+}
+.gripTop {
+  top: -4px;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 7px;
+  cursor: row-resize;
 }
 .grip:hover,
 .grip:focus-visible {
@@ -232,4 +247,24 @@
 .tabIcon {
   display: inline-flex;
   padding: 0 2px;
+}
+
+/* the bottom dock folded: a thin bar with the tab names */
+.strip.bottom {
+  width: auto;
+  height: 36px;
+  flex-direction: row;
+  padding: 0 8px;
+}
+.strip.bottom .stripTab {
+  writing-mode: horizontal-tb;
+  padding: 4px 10px;
+}
+.zoneBottom {
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: 90px;
 }

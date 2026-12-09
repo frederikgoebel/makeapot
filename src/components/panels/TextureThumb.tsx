@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { isGroup, subtree, withParent } from '../../core/textures/tree';
+import { paintedMask } from '../../core/textures/mask';
 import { hexRgb, previewRings } from '../../core/textures/preview';
 import { renderTextureThumb } from '../../core/textures/thumb';
 import type { TextureLayer } from '../../core/types';
@@ -11,7 +13,7 @@ import styles from './panels.module.css';
 const W = 112;
 const H = 112;
 
-/** The model with only this texture applied, as a small picture. */
+/** The model with only this texture (a group: its contents) applied, as a small picture. */
 export function TextureThumb({ tex }: { tex: TextureLayer }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const mesh = useMeshStore((s) => s.mesh);
@@ -20,10 +22,18 @@ export function TextureThumb({ tex }: { tex: TextureLayer }) {
   const mask = useMaskStore((s) => s.masks[tex.id]);
   // painting another texture's mask does not change this preview
   const version = useMaskStore((s) => (s.masks[tex.id] ? s.version : 0));
-  const image = useImageStore((s) => s.images[tex.id]);
   const maskImage = useImageStore((s) => s.images[`${tex.id}~mask`]);
   const patternImage = useImageStore((s) => s.images[`${tex.id}~pat`]);
   const { layerHeight, textureFadeIn } = settings;
+  const groupLayers = useMemo(
+    () =>
+      isGroup(tex)
+        ? subtree(settings.textures, tex.id).map((l, i) =>
+            i === 0 ? withParent({ ...l, enabled: true }, undefined) : l,
+          )
+        : null,
+    [tex, settings.textures],
+  );
 
   useEffect(() => {
     const canvas = ref.current;
@@ -36,10 +46,10 @@ export function TextureThumb({ tex }: { tex: TextureLayer }) {
       if (!prev) return;
       const pixels = renderTextureThumb(
         prev.set,
-        {
+        // a group: everything inside it as it combines (the textures as resolved for slicing)
+        groupLayers ?? {
           ...tex,
-          mask: mask ?? null,
-          image: image ?? null,
+          mask: paintedMask(tex, mask),
           maskImage: maskImage ?? null,
           patternImage: patternImage ?? null,
         },
@@ -60,8 +70,8 @@ export function TextureThumb({ tex }: { tex: TextureLayer }) {
   }, [
     mesh,
     tex,
+    groupLayers,
     mask,
-    image,
     maskImage,
     patternImage,
     version,

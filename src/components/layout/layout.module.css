@@ -77,6 +77,14 @@
   border-right: 1px solid var(--line);
 }
 /* the 3D view is the big panel, below the view tabs */
+.center {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
 .main {
   container: viewport / inline-size;
   position: relative;
@@ -624,4 +632,11 @@
 .welcomeBtn.welcomeMain:hover:not(:disabled) {
   border-color: var(--accent-2);
   background: var(--accent-2);
+}
+
+/* a checkbox with its text in the view bar */
+.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }

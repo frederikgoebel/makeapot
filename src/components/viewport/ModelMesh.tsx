@@ -4,26 +4,34 @@ import { BufferAttribute, BufferGeometry, Color, Mesh, Vector3 } from 'three';
 import { createBrushCursorMaterial } from './brushCursor';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { meshHeight } from '../../core/geometry/mesh';
-import { blurredImage, Stroke } from '../../core/textures/mask';
-import { centreTable, OVERLAY_H, OVERLAY_W, patternTexture } from '../../core/textures/maskOverlay';
-import { DEFAULT_PLACEMENT, type ImagePlacement } from '../../core/textures/placement';
-import type { Mask } from '../../core/types';
+import {
+  isVolume,
+  paintFrame,
+  PaintStroke,
+  shellFor,
+  toSurfacePaint,
+  type Shell,
+} from '../../core/textures/paint';
+import { centreTable } from '../../core/textures/maskOverlay';
 import { useAllMasks } from './useAllMasks';
+import { setSlot } from './patternShader';
+import { usePatternSlot } from './usePatternSlot';
 import { applyPlacing, previewPlacing, unpreviewPlacing } from '../../actions/placementActions';
-import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useActiveProfile, useSliceSettings } from '../../hooks/useProfiles';
 import { useImageStore } from '../../store/imageStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useMaskStore } from '../../store/maskStore';
+import { pauseHistory } from '../../store/historyStore';
 import { useUiStore } from '../../store/uiStore';
 import { useEffectiveView } from './useEffectiveView';
 import { getMatcap } from './matcap';
 import {
   createCentreTexture,
   createFullMaskTexture,
+  createFullVolumeTexture,
   createMaskTexture,
   createModelMaterial,
-  createPictureTexture,
+  createVolumeTexture,
 } from './modelMaterial';
 
 /** The matcap is fairly dark, so the clay colour is lifted a little before it is multiplied in. */
@@ -48,14 +56,14 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
   const mask = useMaskStore((s) => (paint.textureId ? s.masks[paint.textureId] : undefined));
 
   const paintTex = useSettingsStore((s) => s.textures.find((t) => t.id === paint.textureId));
-  /** pictures (a decal, an image mask) are positioned by clicking; masks are painted */
-  const placingImage = paint.textureId !== null && paint.placeImage;
-  const placing = paint.placeDecal || placingImage;
+  const subject = paintTex;
+  /** pictures (image patterns) are positioned by clicking; masks are painted */
+  const placing = paint.textureId !== null && paint.placeImage;
   const painting = paint.textureId !== null && !placing;
   /** the mask is shown while it is painted and while its image is placed */
-  const showMask = painting || placingImage;
+  const showMask = painting || placing;
   const interacting = paint.textureId !== null;
-  const stroke = useRef<Stroke | null>(null);
+  const stroke = useRef<PaintStroke | null>(null);
   const lastCommit = useRef(0);
   const height = useMemo(() => meshHeight(mesh), [mesh]);
   const clayColor = useActiveProfile('clay').color;
@@ -72,118 +80,89 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
 
   // material + mask textures
   const fullMask = useMemo(() => createFullMaskTexture(), []);
+  const fullVolume = useMemo(() => createFullVolumeTexture(), []);
   const { material, uniforms } = useMemo(
-    () => createModelMaterial(getMatcap(), fullMask),
-    [fullMask],
+    () => createModelMaterial(getMatcap(), fullMask, fullVolume),
+    [fullMask, fullVolume],
   );
   useEffect(
     () => () => {
       material.dispose();
       fullMask.dispose();
+      fullVolume.dispose();
     },
-    [material, fullMask],
+    [material, fullMask, fullVolume],
   );
-  const maskTexture = useMemo(() => (mask ? createMaskTexture(mask) : null), [mask]);
+  // painted on the surface (a volume), or an older unwrapped mask until it is painted on
+  const maskTexture = useMemo(
+    () => (!mask ? null : isVolume(mask) ? createVolumeTexture(mask) : createMaskTexture(mask)),
+    [mask],
+  );
   useEffect(() => () => maskTexture?.dispose(), [maskTexture]);
+  // the voxels next to the surface and which way it faces there: worked out once per model,
+  // when painting starts
+  const shell = useRef<{ mesh: Float32Array; shell: Shell } | null>(null);
+  const shellOf = () => {
+    if (shell.current?.mesh !== mesh) shell.current = { mesh, shell: shellFor(mesh) };
+    return shell.current.shell;
+  };
 
-  // the painted texture's pattern mask (noise, stripes, image, curvature) shown with the paint
+  // shown with the paint: the painted mask times the mask pattern (noise, stripes, image,
+  // curvature ...), and for an Offset texture times its own pattern too (what it pushes out);
+  // computed per pixel in the shader (patternShader.ts), so they are as sharp as the screen
   const settings = useSliceSettings();
-  // placing an Offset texture's picture shows its own pattern, else the mask pattern
-  const ownPattern = paintTex?.type === 'offset' && paint.placeImage;
-  const shownPattern = ownPattern ? paintTex.pattern : paintTex?.maskPattern;
-  const pattern = useDebouncedValue(showMask ? (shownPattern ?? null) : null, 60);
-  const patternImage = useImageStore((s) =>
-    paint.textureId ? s.images[`${paint.textureId}${ownPattern ? '~pat' : '~mask'}`] : undefined,
+  const ownPat = showMask && subject?.type === 'offset' ? (subject.pattern ?? null) : null;
+  const maskPat = showMask ? (subject?.maskPattern ?? null) : null;
+  const ownImage = useImageStore((s) =>
+    paint.textureId ? s.images[`${paint.textureId}~pat`] : undefined,
   );
-  const imagePattern = pattern?.kind === 'image';
-  const patTexture = useMemo(
-    () =>
-      pattern && showModel && !imagePattern
-        ? createMaskTexture({
-            width: OVERLAY_W,
-            height: OVERLAY_H,
-            data: patternTexture(mesh, settings, pattern, patternImage ?? null),
-          })
-        : null,
-    // the pattern only needs the contours (settings.segLen); not every setting change
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mesh, pattern, imagePattern, patternImage, showModel, settings.segLen],
+  const maskImage = useImageStore((s) =>
+    paint.textureId ? s.images[`${paint.textureId}~mask`] : undefined,
   );
-  useEffect(() => () => patTexture?.dispose(), [patTexture]);
-
-  // pictures (a decal being placed, an image mask) are drawn per pixel in the shader, so they
-  // stay sharp; they are placed around each layer's centre like the slicer does
-  const decalTex = paintTex?.type === 'decal' && paint.placeDecal ? paintTex : null;
-  const decalImage = useImageStore((s) => (decalTex ? s.images[decalTex.id] : undefined));
-  const imgPattern = showMask && shownPattern?.kind === 'image' ? shownPattern : null;
-  const picture: { image: Mask; place: ImagePlacement; invert: boolean; mode: 1 | 2 } | null =
-    decalTex && decalImage
-      ? { image: decalImage, place: decalTex, invert: decalTex.invert, mode: 1 }
-      : imgPattern && patternImage
-        ? {
-            image: patternImage,
-            place: imgPattern.place ?? DEFAULT_PLACEMENT,
-            invert: imgPattern.invert,
-            mode: 2,
-          }
-        : null;
-  const picBlur = picture?.place.blur ?? 0;
-  const picTexture = useMemo(
-    () => (picture ? createPictureTexture(blurredImage(picture.image, picBlur)) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [picture?.image, picBlur],
-  );
-  useEffect(() => () => picTexture?.dispose(), [picTexture]);
-  const hasPicture = picture !== null;
+  const maskSlot = usePatternSlot(maskPat, maskImage, false, mesh, settings);
+  const ownSlot = usePatternSlot(ownPat, ownImage, true, mesh, settings);
+  const anyPattern = maskSlot.mode !== 0 || ownSlot.mode !== 0;
+  // pictures and patterns are placed around each layer's centre, like the slicer does
   const centreTexture = useMemo(
-    () => (hasPicture ? createCentreTexture(centreTable(mesh, settings)) : null),
+    () => (anyPattern ? createCentreTexture(centreTable(mesh, settings)) : null),
     // the layer centres depend on the mesh only
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mesh, hasPicture],
+    [mesh, anyPattern],
   );
   useEffect(() => () => centreTexture?.dispose(), [centreTexture]);
   useEffect(() => {
-    const u = uniforms;
-    u.uPicMode.value = picture && picTexture ? picture.mode : 0;
-    if (picture && picTexture && centreTexture) {
-      const pl = picture.place;
-      u.uPic.value = picTexture;
-      u.uCentre.value = centreTexture;
-      u.uPicPlace.value.set((pl.angle * Math.PI) / 180, pl.zc, pl.width, pl.hgt);
-      u.uPicRot.value = (pl.rot * Math.PI) / 180;
-      u.uPicRepeat.value = pl.repeat === 'count' ? 1 : pl.repeat === 'fill' ? 2 : 0;
-      u.uPicCount.value = pl.repeatCount ?? DEFAULT_PLACEMENT.repeatCount ?? 4;
-      u.uPicGapU.value = Math.max(0, pl.gapU ?? 0);
-      u.uPicRepV.value = pl.repeatV === 'count' ? 1 : pl.repeatV === 'fill' ? 2 : 0;
-      u.uPicCountV.value = pl.repeatVCount ?? DEFAULT_PLACEMENT.repeatVCount ?? 3;
-      u.uPicPeriodV.value = Math.max(1e-3, pl.hgt + Math.max(0, pl.gapV ?? 0));
-      u.uPicInvert.value = picture.invert ? 1 : 0;
-    }
+    const [s0, s1] = uniforms.slots;
+    setSlot(s0, centreTexture ? maskSlot.mode : 0, maskSlot.pattern, maskSlot, fullMask);
+    setSlot(s1, centreTexture ? ownSlot.mode : 0, ownSlot.pattern, ownSlot, fullMask);
+    if (centreTexture) uniforms.uCentre.value = centreTexture;
     invalidate();
   });
 
   // "show masks" (view options): every texture's mask, the selected texture's in another colour
-  const overlay = useAllMasks(mesh, settings, showModel && !showMask && !decalTex);
-  const showPicture = picture !== null && showModel;
+  const overlay = useAllMasks(mesh, settings, showModel && !showMask);
 
   useEffect(() => {
     uniforms.uHeight.value = height;
-    uniforms.uMode.value = showMask || showPicture ? 1 : overlay ? 2 : 0;
-    uniforms.uMask.value = decalTex ? fullMask : (maskTexture ?? fullMask);
-    uniforms.uPat.value = patTexture ?? fullMask;
-    uniforms.uOthers.value = overlay?.others ?? fullMask;
-    uniforms.uSel.value = overlay?.sel ?? fullMask;
+    const f = paintFrame(mesh);
+    uniforms.uFrame.value.set(f.ext, f.H);
+    uniforms.uMode.value = showMask ? 1 : overlay ? 2 : 0;
+    const vol = mask !== undefined && isVolume(mask);
+    uniforms.uPaintVol.value = vol ? 1 : 0;
+    uniforms.uMask.value = (!vol && maskTexture) || fullMask;
+    uniforms.uPaint.value = (vol && maskTexture) || fullVolume;
+    uniforms.uOthers.value = overlay?.others ?? fullVolume;
+    uniforms.uSel.value = overlay?.sel ?? fullVolume;
     invalidate();
   }, [
     uniforms,
+    mesh,
     height,
     showMask,
-    showPicture,
-    decalTex,
+    mask,
     maskTexture,
-    patTexture,
     overlay,
     fullMask,
+    fullVolume,
     invalidate,
   ]);
 
@@ -193,7 +172,7 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
   useEffect(() => () => cursorMaterial.dispose(), [cursorMaterial]);
   useEffect(() => {
     const u = cursorMaterial.uniforms;
-    // decals are placed, not painted: a plain disc
+    // pictures are placed, not painted: a plain disc
     u.uEdge.value = placing ? 0.98 : Math.min(0.98, Math.max(0, paint.hardness / 100));
     u.uOpacity.value = placing ? 1 : paint.opacity / 100;
     (u.uColor.value as Color).set(paint.erase ? '#ff7a6b' : '#5aa9ff');
@@ -201,20 +180,30 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
   }, [cursorMaterial, placing, paint.hardness, paint.opacity, paint.erase, invalidate]);
   const stroking = useRef(false);
 
-  const stamp = (p: Vector3) => {
+  const stamp = (p: Vector3, n: Vector3) => {
     const { textureId, erase, radius, hardness, opacity } = useUiStore.getState().paint;
     if (!textureId) return;
     if (placing) return; // placing is handled by the pointer events below
-    const target = useMaskStore.getState().ensure(textureId, erase ? 255 : 0);
-    stroke.current ??= new Stroke(target);
-    stroke.current.stamp(p.x, p.y, p.z, height, {
-      radius,
-      hardness: hardness / 100,
-      opacity: opacity / 100,
-      erase,
-    });
+    const sh = shellOf();
+    const store = useMaskStore.getState();
+    let target = store.ensure(textureId, erase ? 255 : 0, sh.dims);
+    const fits =
+      isVolume(target) &&
+      target.width === sh.dims.nx &&
+      target.height === sh.dims.ny &&
+      target.depth === sh.dims.nz;
+    if (!fits) {
+      // an older unwrapped mask (or one made for another model): onto this model's surface,
+      // looking as it did
+      target = toSurfacePaint(target, sh.frame, sh.dims);
+      store.put(textureId, target);
+      stroke.current = null;
+    }
+    const brush = { radius, hardness: hardness / 100, opacity: opacity / 100, erase };
+    stroke.current ??= new PaintStroke(target, sh);
+    stroke.current.stamp(p.x, p.y, p.z, n.x, n.y, n.z, brush);
     const tex = useMaskStore.getState().masks[textureId];
-    if (tex === target && maskTexture) maskTexture.needsUpdate = true;
+    if (tex === target && maskTexture && fits) maskTexture.needsUpdate = true;
     // re-slice while dragging (throttled) so the print preview follows the brush
     const now = performance.now();
     if (now - lastCommit.current > LIVE_COMMIT_MS) {
@@ -230,12 +219,13 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
       stroking.current = false;
       stroke.current = null;
       useMaskStore.getState().commit();
+      pauseHistory(false); // the stroke is one step (and its mask is copied once)
     };
     window.addEventListener('pointerup', end);
     return () => window.removeEventListener('pointerup', end);
   }, []);
 
-  /** where a decal / image goes for a point on the surface: angle around Z and height */
+  /** where a picture goes for a point on the surface: angle around Z and height */
   const placeAt = (p: Vector3) =>
     [Math.round((Math.atan2(p.y, p.x) * 180) / Math.PI), Math.round(p.z)] as const;
 
@@ -248,7 +238,8 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
     }
     stroking.current = true;
     stroke.current = null;
-    stamp(e.point);
+    pauseHistory(true);
+    if (e.face) stamp(e.point, e.face.normal);
   };
   const onMove = (e: ThreeEvent<PointerEvent>) => {
     if (placing) {
@@ -266,7 +257,7 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
       if (e.face) c.quaternion.setFromUnitVectors(UP, e.face.normal);
       c.scale.setScalar(useUiStore.getState().paint.radius);
     }
-    if (stroking.current) stamp(e.point);
+    if (stroking.current && e.face) stamp(e.point, e.face.normal);
     else invalidate();
   };
   const onOut = () => {

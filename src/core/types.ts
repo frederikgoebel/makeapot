@@ -1,4 +1,4 @@
-import type { ImagePlacement, RepeatMode } from './textures/placement';
+import type { ImagePlacement } from './textures/placement';
 import type { BeadArrays } from './beadArrays';
 /**
  * Framework-free types shared by the slicing core, the worker and the UI.
@@ -14,12 +14,13 @@ export type TextureType =
   | 'ribs'
   | 'twist'
   | 'blobs'
-  | 'decal'
   | 'ledge'
   | 'sling'
   | 'flow'
   | 'offset'
-  | 'reduce';
+  | 'reduce'
+  /** a group of textures: its contents combine as a stack, then blend in with its own masks */
+  | 'group';
 
 /** How a texture layer combines with the layers before it. */
 /**
@@ -35,6 +36,8 @@ export type BlendMode = 'add' | 'max' | 'replace' | 'clip' | 'clipOut';
 export interface Mask {
   width: number;
   height: number;
+  /** painted masks on the surface: voxel layers (a 3D box around the model, see paint.ts) */
+  depth?: number;
   data: Uint8Array;
 }
 
@@ -42,6 +45,10 @@ export interface TextureLayer {
   id: string;
   type: TextureType;
   enabled: boolean;
+  /** the group this texture (or group) is in; none = the top of the stack (see tree.ts) */
+  parent?: string;
+  /** a group's name */
+  name?: string;
   /** mm of radial offset (twist: total degrees; blobs: seconds of standing still per blob; flow: % more or less clay) */
   amplitude: number;
   /** repeats around the circumference (wave, zigzag, ribs, blobs) */
@@ -58,22 +65,8 @@ export interface TextureLayer {
   solid: number;
   /** add: sum with earlier layers; max: the higher of the two wins; replace: overrides them */
   blend: BlendMode;
-  /** decal placement: centre angle around Z (deg, 0 = +X), centre height and size on the surface (mm), rotation (deg) */
-  angle: number;
-  zc: number;
+  /** sling: width of a droop along the wall, mm */
   width: number;
-  hgt: number;
-  rot: number;
-  /** decal: keep the proportions when resizing; repeats around (see ImagePlacement) */
-  lockScale?: boolean;
-  repeat?: RepeatMode;
-  repeatCount?: number;
-  gapU?: number;
-  repeatV?: RepeatMode;
-  repeatVCount?: number;
-  gapV?: number;
-  /** decal: blur of the picture, % of its size */
-  blur?: number;
   /** noise / stripes / image limiting where the texture applies (together with the painted mask) */
   maskPattern?: MaskPattern | null;
   /** the picture for a maskPattern of kind image (attached from the image store) */
@@ -98,10 +91,11 @@ export interface TextureLayer {
   ohSmooth?: number;
   /** reduce overhangs: also limit leaning inwards */
   ohInward?: boolean;
-  /** decal: bright = engraved instead of raised */
-  invert: boolean;
-  /** decal image (grayscale, 0..255); lives in the image store, not persisted */
-  image?: Mask | null;
+  /**
+   * only where the mask is painted (true) or everywhere in the height range (false); left out
+   * (older saves) = painted only when a mask was painted
+   */
+  paintOnly?: boolean;
   /** painted influence; null/undefined = everywhere. Lives in the mask store, not persisted. */
   mask?: Mask | null;
 }
@@ -125,6 +119,12 @@ export type PatternKind =
   | 'image';
 
 /** A procedural or image pattern that limits where a texture applies (multiplied with the painted mask). */
+/** A stop of a gradient: position along it and the mask strength there, both 0..1. */
+export interface GradientStop {
+  at: number;
+  value: number;
+}
+
 export interface MaskPattern {
   kind: PatternKind;
   /** feature size on the surface, mm */
@@ -148,8 +148,13 @@ export interface MaskPattern {
   /** image (old saves): how many times it repeats around and in height; replaced by `place` */
   tilesU: number;
   tilesV: number;
-  /** image: where the picture sits on the wall, like a decal */
+  /** image: where the picture sits on the wall */
   place?: ImagePlacement;
+  /**
+   * gradient: the strength along it, straight between the stops (2..MAX_STOPS); without them
+   * (older saves) coverage and soft edge set it
+   */
+  stops?: GradientStop[];
 }
 
 export type InfillPattern = 'lines' | 'grid' | 'triangles' | 'gyroid';
@@ -213,6 +218,9 @@ export interface SliceSettings {
   topLineAngle: number;
   topSpacingPct: number;
   topAbove: boolean;
+  /** Standard layers: after a closed loop, go over its start again without clay while rising (mm along the loop, 0 = off; mm up), before retracting */
+  seamBlend: number;
+  seamBlendLift: number;
   retractDistance: number;
   /** mm/s */
   retractSpeed: number;
@@ -259,6 +267,10 @@ export const FEATURE_FLOOR = 1;
 export const FEATURE_WALL = 2;
 export const FEATURE_TOP = 3;
 export const FEATURE_INFILL = 4;
+/** going over the start of a closed loop again without clay, rising (seam blend) */
+export const FEATURE_WIPE = 5;
+/** moves that put down no clay: travel and the seam blend */
+export const isMove = (f: number): boolean => f === FEATURE_TRAVEL || f === FEATURE_WIPE;
 
 export interface ToolpathStats {
   lengthMm: number;

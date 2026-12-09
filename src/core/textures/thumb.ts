@@ -1,17 +1,14 @@
+import { activeLayers } from './tree';
 import type { RingSet } from '../toolpath/rings';
 import type { TextureLayer } from '../types';
 import { angleU } from './mask';
 import { curvatureAt } from '../geometry/contour';
+import { layersProgram, type TextureProgram } from './program';
 import {
   dwellSeconds,
-  hasReducer,
   needsCurvature,
-  radialOffset,
   newReduceState,
-  ringOffsets,
   type ReduceState,
-  resetTextureCache,
-  twistAngle,
   type TexCtx,
 } from './textures';
 
@@ -26,6 +23,8 @@ export interface ThumbOptions {
   fadeIn: number;
   /** clay colour, 0..255 */
   color: [number, number, number];
+  /** the textures as a program (a node graph) instead of the layers */
+  program?: TextureProgram;
 }
 
 const LIGHT = (() => {
@@ -60,6 +59,10 @@ function blobBumps(set: RingSet, l: TextureLayer, o: ThumbOptions, H: number): F
         lh: o.lh,
         u: angleU(A.xy[2 * k], A.xy[2 * k + 1]),
         v: z / zmax,
+        px: A.xy[2 * k],
+        py: A.xy[2 * k + 1],
+        pz: z,
+        frame: set.frame,
         ang: 0,
         rad: 0,
         curv: needsCurvature([l]) ? curvatureAt(A.nxy, k, N, A.perimeter) : 0,
@@ -92,11 +95,14 @@ export function renderTextureThumb(
 ): Uint8ClampedArray<ArrayBuffer> {
   const { rings, N, layers: L } = set;
   const H = L * o.rowH;
-  const only: TextureLayer[] = Array.isArray(layer)
-    ? layer.filter((l) => l.enabled)
-    : [{ ...layer, enabled: true }];
-  const curved = needsCurvature(only);
-  const blobs = only.filter((l) => l.type === 'blobs').map((l) => blobBumps(set, l, o, H));
+  // a whole stack (groups and switched off textures are worked out by the program), or one
+  // texture shown on its own
+  const only: TextureLayer[] = Array.isArray(layer) ? layer : [{ ...layer, enabled: true }];
+  const prog = o.program ?? layersProgram(only);
+  const curved = prog.curved;
+  const blobs = activeLayers(only)
+    .filter((l) => l.type === 'blobs')
+    .map((l) => blobBumps(set, l, o, H));
 
   const ctxAt = (j: number, k: number): TexCtx => {
     const A = rings[j];
@@ -113,20 +119,24 @@ export function renderTextureThumb(
       lh: o.lh,
       u: angleU(bx, by),
       v: z / set.zmax,
+      px: bx,
+      py: by,
+      pz: z,
+      frame: set.frame,
       ang: Math.atan2(by - A.cy, bx - A.cx),
       rad: Math.hypot(bx - A.cx, by - A.cy),
       curv: curved ? curvatureAt(A.nxy, k, N, A.perimeter) : 0,
     };
   };
   // displaced wall points ("Reduce overhangs" needs whole rings: then ring by ring)
-  const staged = hasReducer(only);
+  const staged = prog.staged;
   const state: ReduceState = newReduceState();
   const P = new Float64Array(L * N * 3);
   for (let j = 0; j < L; j++) {
-    resetTextureCache();
+    prog.reset();
     const A = rings[j];
     const z = (j + 0.5) * o.rowH;
-    const tw = twistAngle(only, z, H);
+    const tw = prog.twist(z, H);
     const cs = Math.cos(tw);
     const sn = Math.sin(tw);
     let offs: Float64Array | null = null;
@@ -143,13 +153,13 @@ export function renderTextureThumb(
         ny[k] = A.nxy[2 * k + 1];
         ctxs.push(ctxAt(j, k));
       }
-      offs = ringOffsets(only, ctxs, bxs, bys, nx, ny, state, A.perimeter / N, o.rowH);
+      offs = prog.ring(ctxs, bxs, bys, nx, ny, state, A.perimeter / N, o.rowH);
     }
     for (let k = 0; k < N; k++) {
       const bx = A.xy[2 * k];
       const by = A.xy[2 * k + 1];
       const ctx = ctxAt(j, k);
-      let off = offs ? offs[k] : radialOffset(only, ctx);
+      let off = offs ? offs[k] : prog.offset(ctx);
       for (const b of blobs) off += b[j * N + k];
       let x = bx + A.nxy[2 * k] * off;
       let y = by + A.nxy[2 * k + 1] * off;

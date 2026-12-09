@@ -41,82 +41,6 @@ export function sampleMask(m: Mask, u: number, v: number): number {
   return (top * (1 - ty) + bottom * ty) / 255;
 }
 
-const smoothstep = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-export interface Brush {
-  /** radius on the surface, mm */
-  radius: number;
-  /** 0 = very soft, 1 = hard edge */
-  hardness: number;
-  /** 0..1: how far a stroke pushes the mask toward painted / erased */
-  opacity: number;
-  erase: boolean;
-}
-
-/**
- * One brush stroke, painted like a grayscale image. Overlapping stamps within a stroke do not
- * add up: each pixel keeps the strongest brush coverage it received (soft edge x opacity), and
- * the result is the mask as it was before the stroke, pushed toward 255 (paint) or 0 (erase)
- * by that coverage. A new stroke can build on top of the previous ones.
- */
-export class Stroke {
-  private readonly base: Uint8Array;
-  private readonly cover: Float32Array;
-
-  constructor(private readonly mask: Mask) {
-    this.base = mask.data.slice();
-    this.cover = new Float32Array(mask.data.length);
-  }
-
-  /** Stamp at a model-space point; the brush is measured on the surface (arc length, mm up). */
-  stamp(x: number, y: number, z: number, modelHeight: number, brush: Brush): void {
-    const { width: W, height: H, data } = this.mask;
-    const { radius, erase } = brush;
-    const r = Math.max(Math.hypot(x, y), 1);
-    const cu = angleU(x, y) * W;
-    const cv = (z / modelHeight) * H;
-    const rv = (radius / modelHeight) * H;
-    const ru = Math.min(W / 2, (radius / r / TAU) * W);
-    const edge = Math.min(0.98, Math.max(0, brush.hardness));
-    const j0 = Math.max(0, Math.floor(cv - rv - 1));
-    const j1 = Math.min(H - 1, Math.ceil(cv + rv + 1));
-    const i0 = Math.floor(cu - ru - 1);
-    const i1 = Math.ceil(cu + ru + 1);
-    for (let j = j0; j <= j1; j++) {
-      const dz = ((j + 0.5 - cv) / H) * modelHeight;
-      for (let i = i0; i <= i1; i++) {
-        const dArc = ((i + 0.5 - cu) / W) * TAU * r;
-        const dist = Math.hypot(dArc, dz);
-        if (dist >= radius) continue;
-        const strength = (1 - smoothstep(edge, 1, dist / radius)) * brush.opacity;
-        const idx = j * W + (((i % W) + W) % W);
-        if (strength <= this.cover[idx]) continue;
-        this.cover[idx] = strength;
-        const b = this.base[idx];
-        // strokes add up: five strokes at 20 % over the same spot give 100 % (one stroke never
-        // builds up on itself: within a stroke each spot keeps its strongest stamp)
-        data[idx] = Math.min(255, Math.max(0, Math.round(b + (erase ? -255 : 255) * strength)));
-      }
-    }
-  }
-}
-
-/** One-off hard-ish stamp (kept for tests and simple callers). */
-export function stampBrush(
-  m: Mask,
-  x: number,
-  y: number,
-  z: number,
-  radius: number,
-  modelHeight: number,
-  erase: boolean,
-): void {
-  new Stroke(m).stamp(x, y, z, modelHeight, { radius, hardness: 0.55, opacity: 1, erase });
-}
-
 /** Bilinear sample of an image at (u, v) in 0..1 (v up); 0 outside the picture. Returns 0..1. */
 export function sampleImage(m: Mask, u: number, v: number): number {
   if (u < 0 || u > 1 || v < 0 || v > 1) return 0;
@@ -132,6 +56,66 @@ export function sampleImage(m: Mask, u: number, v: number): number {
   const top = data[y0 * W + x0] * (1 - tx) + data[y0 * W + x1] * tx;
   const bottom = data[y1 * W + x0] * (1 - tx) + data[y1 * W + x1] * tx;
   return (top * (1 - ty) + bottom * ty) / 255;
+}
+
+/**
+ * Summed-area tables of pictures: (W + 1) x (H + 1), entry (x, y) = sum of the pixels above-left
+ * (whole numbers; a 2048 x 2048 picture sums to at most 1.07e9, within 32 bits).
+ */
+const satCache = new WeakMap<Mask, Uint32Array>();
+function sat(m: Mask): Uint32Array {
+  let t = satCache.get(m);
+  if (t) return t;
+  const { width: W, height: H, data } = m;
+  t = new Uint32Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y++) {
+    let row = 0;
+    for (let x = 0; x < W; x++) {
+      row += data[y * W + x];
+      t[(y + 1) * (W + 1) + x + 1] = t[y * (W + 1) + x + 1] + row;
+    }
+  }
+  satCache.set(m, t);
+  return t;
+}
+
+/** The area integral of the picture up to pixel position (x, y), x in 0..W, y in 0..H. */
+function integral(t: Uint32Array, W: number, x: number, y: number): number {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(W, x0 + 1);
+  const tx = x - x0;
+  const ty = y - y0;
+  const row = (yy: number) => t[yy * (W + 1) + x0] * (1 - tx) + t[yy * (W + 1) + x1] * tx;
+  return ty > 0 ? row(y0) * (1 - ty) + row(y0 + 1) * ty : row(y0);
+}
+
+/**
+ * The picture averaged over a rectangle centred on (u, v) (v up), `du` x `dv` wide in picture
+ * units (at least one pixel, which is the same as a bilinear sample): what a path point that
+ * covers that much of the picture should get, so details between the points blend in instead
+ * of being skipped (jagged edges, stray pixels). 0 outside the picture. Returns 0..1.
+ */
+export function sampleImageArea(m: Mask, u: number, v: number, du: number, dv: number): number {
+  if (u < 0 || u > 1 || v < 0 || v > 1) return 0;
+  const { width: W, height: H } = m;
+  const t = sat(m);
+  const hw = Math.max(0.5, (du * W) / 2);
+  const hh = Math.max(0.5, (dv * H) / 2);
+  const cx = u * W;
+  const cy = (1 - v) * H;
+  const x0 = Math.min(W, Math.max(0, cx - hw));
+  const x1 = Math.min(W, Math.max(0, cx + hw));
+  const y0 = Math.min(H, Math.max(0, cy - hh));
+  const y1 = Math.min(H, Math.max(0, cy + hh));
+  const area = (x1 - x0) * (y1 - y0);
+  if (area <= 1e-9) return sampleImage(m, u, v);
+  const sum =
+    integral(t, W, x1, y1) -
+    integral(t, W, x0, y1) -
+    integral(t, W, x1, y0) +
+    integral(t, W, x0, y0);
+  return Math.min(1, Math.max(0, sum / area / 255));
 }
 
 /** Box blur of one row or column (radius r, edges clamped), from `src` into `dst`. */
@@ -180,3 +164,16 @@ export function blurredImage(m: Mask, pct: number | undefined): Mask {
   per.set(r, out);
   return out;
 }
+
+/** A mask with nothing painted (a texture limited to its painted area, before any painting). */
+export const EMPTY_MASK: Mask = { width: 1, height: 1, data: new Uint8Array(1) };
+
+/** Is a texture limited to its painted area? (older saves: when a mask was painted) */
+export const paintOnly = (t: { paintOnly?: boolean }, mask: Mask | null | undefined): boolean =>
+  t.paintOnly ?? Boolean(mask);
+
+/** The painted mask a texture is limited by: none when it applies everywhere in its range. */
+export const paintedMask = (
+  t: { paintOnly?: boolean },
+  mask: Mask | null | undefined,
+): Mask | null => (paintOnly(t, mask) ? (mask ?? EMPTY_MASK) : null);

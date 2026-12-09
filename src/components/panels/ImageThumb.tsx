@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useImageStore } from '../../store/imageStore';
 import styles from './panels.module.css';
 
-/** A small preview of a loaded picture (decal or image mask), as the slicer sees it: grayscale. */
+/** A small preview of a loaded picture (of an image pattern), as the slicer sees it: grayscale. */
 export function ImageThumb({ imageKey }: { imageKey: string }) {
   const img = useImageStore((s) => s.images[imageKey]);
   const ref = useRef<HTMLCanvasElement>(null);

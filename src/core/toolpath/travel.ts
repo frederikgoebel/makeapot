@@ -1,4 +1,4 @@
-import { FEATURE_TRAVEL, type SliceSettings } from '../types';
+import { FEATURE_TRAVEL, FEATURE_WIPE, isMove, type SliceSettings } from '../types';
 import type { PathBuilder } from './PathBuilder';
 import type { Ring } from './rings';
 
@@ -100,4 +100,45 @@ export function outsideRoute(
       out.push([r.xy[2 * k] + r.nxy[2 * k] * clear, r.xy[2 * k + 1] + r.nxy[2 * k + 1] * clear]);
   });
   return out;
+}
+
+/**
+ * Seam blend: when the path has just closed a loop (it ended where its run began), go over the
+ * start of that loop again for `seamBlend` mm without clay, rising by `seamBlendLift`, so the end
+ * runs smoothly into the start and the nozzle is already up when the clay is pulled back.
+ * Open lines (infill, fill) are left alone.
+ */
+export function blendSeam(
+  path: PathBuilder,
+  s: Pick<SliceSettings, 'seamBlend' | 'seamBlendLift' | 'nozzle' | 'buildHeight'>,
+): void {
+  const L = s.seamBlend;
+  if (!(L > 0)) return;
+  const end = path.count - 1;
+  if (end < 2 || isMove(path.feature[end])) return;
+  // the run: from the move that brought the nozzle to its start
+  let k0 = end;
+  while (k0 > 0 && !isMove(path.feature[k0])) k0--;
+  if (end - k0 < 3) return;
+  const P = path.xyz;
+  const gap = Math.hypot(P[3 * end] - P[3 * k0], P[3 * end + 1] - P[3 * k0 + 1]);
+  if (gap > Math.max(0.5, 0.5 * s.nozzle)) return;
+  const zEnd = P[3 * end + 2];
+  let d = 0;
+  for (let k = k0 + 1; k <= end && d < L; k++) {
+    const ax = P[3 * k - 3];
+    const ay = P[3 * k - 2];
+    const seg = Math.hypot(P[3 * k] - ax, P[3 * k + 1] - ay);
+    if (seg === 0) continue;
+    const t = Math.min(1, (L - d) / seg);
+    d += seg * t;
+    const z = Math.min(s.buildHeight, Math.max(zEnd, P[3 * k + 2]) + s.seamBlendLift * (d / L));
+    path.push(
+      ax + (P[3 * k] - ax) * t,
+      ay + (P[3 * k + 1] - ay) * t,
+      z,
+      FEATURE_WIPE,
+      path.speed[k],
+    );
+  }
 }

@@ -5,7 +5,7 @@ import {
   duplicateTexture,
   pasteTextures,
 } from '../src/actions/textureActions';
-import { maskImageKey } from '../src/actions/decalActions';
+import { maskImageKey, patternImageKey } from '../src/actions/imageActions';
 import { validIcon } from '../src/domain/projectIcon';
 import { capitalize, uniqueName } from '../src/domain/names';
 import { renderProjectIcon } from '../src/actions/projectManager';
@@ -24,14 +24,16 @@ let b: string;
 
 beforeEach(() => {
   const ta = newTexture('ribs');
-  const tb = newTexture('decal');
+  const tb = newTexture('offset');
   a = ta.id;
   b = tb.id;
   useSettingsStore.setState({ textures: [ta, tb] });
   useMaskStore.getState().replaceAll({});
   useImageStore.getState().replaceAll({});
   useMaskStore.getState().ensure(a, 0).data[7] = 55;
-  useImageStore.getState().set(b, { width: 2, height: 1, data: new Uint8Array([9, 8]) });
+  useImageStore
+    .getState()
+    .set(patternImageKey(b), { width: 2, height: 1, data: new Uint8Array([9, 8]) });
   useImageStore.getState().set(maskImageKey(a), { width: 1, height: 1, data: new Uint8Array([4]) });
   useTextureClipboard.getState().set([]);
 });
@@ -39,7 +41,7 @@ beforeEach(() => {
 describe('texture duplicate, copy and paste', () => {
   it('duplicates right after the original with its own copies of masks and pictures', () => {
     duplicateTexture(a);
-    expect(stack().map((t) => t.type)).toEqual(['ribs', 'ribs', 'decal']);
+    expect(stack().map((t) => t.type)).toEqual(['ribs', 'ribs', 'offset']);
     const copy = stack()[1];
     expect(copy.id).not.toBe(a);
     expect(useMaskStore.getState().masks[copy.id].data[7]).toBe(55);
@@ -53,23 +55,23 @@ describe('texture duplicate, copy and paste', () => {
   it('copies one texture and pastes it below another, also into another project', () => {
     copyTexture(b);
     pasteTextures(a);
-    expect(stack().map((t) => t.type)).toEqual(['ribs', 'decal', 'decal']);
+    expect(stack().map((t) => t.type)).toEqual(['ribs', 'offset', 'offset']);
     const pasted = stack()[1];
-    expect(useImageStore.getState().images[pasted.id].data[1]).toBe(8);
+    expect(useImageStore.getState().images[patternImageKey(pasted.id)].data[1]).toBe(8);
     // another project: empty stack, the clipboard still holds the texture
     useSettingsStore.setState({ textures: [] });
     useMaskStore.getState().replaceAll({});
     useImageStore.getState().replaceAll({});
     pasteTextures();
-    expect(stack().map((t) => t.type)).toEqual(['decal']);
-    expect(useImageStore.getState().images[stack()[0].id].data[0]).toBe(9);
+    expect(stack().map((t) => t.type)).toEqual(['offset']);
+    expect(useImageStore.getState().images[patternImageKey(stack()[0].id)].data[0]).toBe(9);
   });
 
   it('copies and pastes the whole stack in order', () => {
     copyStack();
     useSettingsStore.setState({ textures: [] });
     pasteTextures();
-    expect(stack().map((t) => t.type)).toEqual(['ribs', 'decal']);
+    expect(stack().map((t) => t.type)).toEqual(['ribs', 'offset']);
     expect(stack().map((t) => t.id)).not.toContain(a);
     expect(useMaskStore.getState().masks[stack()[0].id].data[7]).toBe(55);
   });

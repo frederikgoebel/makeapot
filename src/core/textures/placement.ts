@@ -1,4 +1,4 @@
-/** How a picture (decal or image mask) sits on the wall. */
+/** How a picture (an image pattern) sits on the wall. */
 export type RepeatMode = 'once' | 'count' | 'fill';
 
 export interface ImagePlacement {

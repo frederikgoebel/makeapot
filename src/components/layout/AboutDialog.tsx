@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { APP_VERSION, CHANGELOG } from '../../domain/changelog';
 import thirdParty from '../../domain/thirdParty.json';
 import { Modal } from '../ui/Modal';
 import styles from './about.module.css';
@@ -36,6 +37,7 @@ const DDU_CITATION =
 
 const TABS = [
   ['about', 'About'],
+  ['changes', 'Changelog'],
   ['licences', 'Licences'],
 ] as const;
 
@@ -79,12 +81,15 @@ function Rows({ list, usedFor }: { list: Pkg[]; usedFor?: boolean }) {
   );
 }
 
-/** "About" | "Licences": who made the app and why, and the open-source libraries it uses. */
+/**
+ * "About" | "Changelog" | "Licences": who made the app and why, what changed in each version,
+ * and the open-source libraries it uses.
+ */
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('about');
   return (
     <Modal title="Makeapot" onClose={onClose} large>
-      <div className={styles.tabs} role="tablist" aria-label="About or licences">
+      <div className={styles.tabs} role="tablist" aria-label="About, changelog or licences">
         {TABS.map(([id, label]) => (
           <button
             key={id}
@@ -101,7 +106,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
         ))}
       </div>
       <div role="tabpanel" id="about-panel" aria-labelledby={`about-tab-${tab}`}>
-        {tab === 'about' ? <About /> : <Licences />}
+        {tab === 'about' ? <About /> : tab === 'changes' ? <Changelog /> : <Licences />}
       </div>
     </Modal>
   );
@@ -114,6 +119,7 @@ function About() {
         <strong>Makeapot</strong> turns 3D models into G-code for clay 3D printers. It runs entirely
         in your browser: nothing to install, and your models never leave your computer.
       </p>
+      <p className={styles.dim}>Version {APP_VERSION}</p>
       <p className={styles.text}>
         Developed by{' '}
         <a href="https://frederikgoebel.de/" {...ext}>
@@ -184,6 +190,30 @@ function About() {
         Feel free to reach out with suggestions, bugs or just to talk:{' '}
         <a href="mailto:frederikg@ruc.dk">frederikg@ruc.dk</a>
       </p>
+    </>
+  );
+}
+
+function Changelog() {
+  return (
+    <>
+      {CHANGELOG.map((r) => (
+        <section key={r.version}>
+          <h3 className={styles.h}>
+            {r.version} <small className={styles.dim}>{r.date}</small>
+          </h3>
+          {r.changes.map((g) => (
+            <div key={g.theme}>
+              <h4 className={styles.theme}>{g.theme}</h4>
+              <ul className={styles.list}>
+                {g.items.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      ))}
     </>
   );
 }
