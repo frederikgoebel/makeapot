@@ -118,7 +118,8 @@ export function runPipeline(
   let outline: Pt[] | undefined;
   if (!solid) {
     wall = new PathBuilder(s, Math.ceil(set.N * (set.layers + 2) * 1.3));
-    if (s.topCurves === 'follow') set.warnings.push(...addVariableWall(wall, set, s, pos));
+    if (s.topCurves === 'follow')
+      for (const w of addVariableWall(wall, set, s, pos)) set.warnings.push(w);
     else addWall(wall, set, s);
     // only when a texture moves the wall (blobs and flow leave it where it is)
     const moves = programFor(s).moves;

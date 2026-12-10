@@ -263,7 +263,9 @@ export class History {
       this.entries = entries;
       this.base = base;
       this.redoStack = Array.isArray(j.redo) ? (j.redo as unknown[]).map(Number) : [];
-      this.nextId = Math.max(Number(j.nextId) || 1, ...entries.map((e) => e.id + 1));
+      let next = Number(j.nextId) || 1;
+      for (const e of entries) next = Math.max(next, e.id + 1);
+      this.nextId = next;
       return true;
     } catch {
       this.clear();

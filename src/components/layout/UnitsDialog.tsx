@@ -12,7 +12,7 @@ export function UnitsDialog() {
   const pending = useUnitsStore((s) => s.pending);
   if (!pending) return null;
   const { guess, dims } = pending;
-  const tiny = Math.max(...dims) < 10;
+  const tiny = Math.max(dims[0], dims[1], dims[2]) < 10;
   return (
     <Modal title="Which units is this model in?" onClose={() => confirmUnits(guess.guess)}>
       <p className={styles.note}>

@@ -29,7 +29,7 @@ export interface ThumbOptions {
 
 const LIGHT = (() => {
   const v = [-0.5, -0.7, 0.55];
-  const l = Math.hypot(...v);
+  const l = Math.hypot(v[0], v[1], v[2]);
   return v.map((x) => x / l);
 })();
 

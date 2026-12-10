@@ -271,9 +271,8 @@ export const useSettingsStore = create<SettingsState>()(
         const p = (persisted ?? {}) as Partial<SettingsState>;
         const profiles = freshProfiles();
         for (const kind of PROFILE_KINDS) {
-          (profiles[kind] as ProfileMap[typeof kind][]).push(
-            ...((p.profiles?.[kind] ?? []) as ProfileMap[typeof kind][]),
-          );
+          const list = profiles[kind] as ProfileMap[typeof kind][];
+          for (const q of (p.profiles?.[kind] ?? []) as ProfileMap[typeof kind][]) list.push(q);
         }
         // printer profiles saved before Z hop was part of them
         profiles.printer = profiles.printer.map((p) => ({

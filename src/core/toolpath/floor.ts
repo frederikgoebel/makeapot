@@ -55,8 +55,10 @@ export function addFloor(
     const ring = s.floorBelow ? set.rings[0] : set.rings[j];
     const z = (j + 1) * s.layerHeight;
     const perimeter: Pt[] = [];
-    if (outline) perimeter.push(...outline, outline[0]);
-    else
+    if (outline) {
+      for (const q of outline) perimeter.push(q);
+      perimeter.push(outline[0]);
+    } else
       for (let k = 0; k <= set.N; k++) {
         const m = k % set.N;
         perimeter.push([ring.xy[2 * m], ring.xy[2 * m + 1]]);
@@ -405,7 +407,8 @@ export function solidFillRuns(
   if (p === 'spiral' && (outlines.length !== 1 || !spiralFits(outlines[0], inner))) p = 'insets';
   if (p === 'insets') {
     const out: Pt[][] = [];
-    for (const level of insetLoops(offsets, spacing)) out.push(...orderLoops(level, path));
+    for (const level of insetLoops(offsets, spacing))
+      for (const loop of orderLoops(level, path)) out.push(loop);
     return out;
   }
   if (p === 'spiral') {

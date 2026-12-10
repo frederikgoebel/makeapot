@@ -510,7 +510,8 @@ export function shapeMesh(spec: ShapeSpec): Float32Array {
     return [grid[i][2 * j], grid[i][2 * j + 1], (i / rings) * H];
   };
   const out: number[] = [];
-  const tri = (a: number[], b: number[], c: number[]) => out.push(...a, ...b, ...c);
+  const tri = (a: number[], b: number[], c: number[]) =>
+    out.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
   for (let i = 0; i < rings; i++) {
     for (let k = 0; k < m; k++) {
       const a = P(i, k);

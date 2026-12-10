@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { APP_VERSION, CHANGELOG } from '../../domain/changelog';
+import { CHANGELOG } from '../../domain/changelog';
 import thirdParty from '../../domain/thirdParty.json';
 import { Modal } from '../ui/Modal';
 import styles from './about.module.css';
@@ -119,7 +119,6 @@ function About() {
         <strong>Makeapot</strong> turns 3D models into G-code for clay 3D printers. It runs entirely
         in your browser: nothing to install, and your models never leave your computer.
       </p>
-      <p className={styles.dim}>Version {APP_VERSION}</p>
       <p className={styles.text}>
         Developed by{' '}
         <a href="https://frederikgoebel.de/" {...ext}>

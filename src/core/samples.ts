@@ -19,7 +19,8 @@ export function lathe(
     const a = (s / segs) * Math.PI * 2;
     return [r * Math.cos(a) * ex, r * Math.sin(a) * ey, z];
   };
-  const tri = (a: number[], b: number[], c: number[]) => out.push(...a, ...b, ...c);
+  const tri = (a: number[], b: number[], c: number[]) =>
+    out.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
   for (let i = 0; i < rings; i++) {
     for (let s = 0; s < segs; s++) {
       const a = P(i, s),

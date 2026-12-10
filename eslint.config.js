@@ -17,6 +17,24 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      // spreading a long array into arguments overflows the call stack (Safari first)
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.object.name='Math'] > SpreadElement",
+          message: 'Math.min/max(...array) overflows the call stack on long arrays; use a loop.',
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name=/^(push|unshift|fromCharCode)$/] > SpreadElement[argument.type!='ArrayExpression']",
+          message: 'push(...array) overflows the call stack on long arrays; use a loop.',
+        },
+      ],
+    },
+  },
+  {
     // three.js objects (materials, geometries, textures) are mutable by design, and
     // react-three-fiber code updates them imperatively inside effects.
     files: ['src/components/viewport/**/*.{ts,tsx}'],

@@ -13,6 +13,12 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.0.1',
+    date: '2026-12-10',
+    kind: 'patch',
+    changes: [{ theme: 'Fixes', items: ['Safari crash after slicing'] }],
+  },
+  {
     version: '1.0.0',
     date: '2026-12-09',
     kind: 'major',

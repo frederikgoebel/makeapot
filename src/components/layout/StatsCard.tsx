@@ -32,10 +32,17 @@ interface Extent {
 
 function extentOf(xs: number[], ys: number[]): Extent | null {
   if (xs.length < 3) return null;
-  const x0 = Math.min(...xs),
-    x1 = Math.max(...xs),
-    y0 = Math.min(...ys),
-    y1 = Math.max(...ys);
+  // loops, not Math.min(...xs): tens of thousands of arguments overflow Safari's call stack
+  let x0 = Infinity,
+    x1 = -Infinity,
+    y0 = Infinity,
+    y1 = -Infinity;
+  for (let i = 0; i < xs.length; i++) {
+    x0 = Math.min(x0, xs[i]);
+    x1 = Math.max(x1, xs[i]);
+    y0 = Math.min(y0, ys[i]);
+    y1 = Math.max(y1, ys[i]);
+  }
   const w = x1 - x0,
     d = y1 - y0;
   const cx = (x0 + x1) / 2,
@@ -66,8 +73,13 @@ function outerRoundness(xs: number[], ys: number[], cx: number, cy: number): num
   }
   const filled = outer.filter((r) => r > 0);
   if (filled.length < SECTORS / 2) return 1;
-  const max = Math.max(...filled);
-  return (max - Math.min(...filled)) / max;
+  let max = 0;
+  let min = Infinity;
+  for (const r of filled) {
+    max = Math.max(max, r);
+    min = Math.min(min, r);
+  }
+  return (max - min) / max;
 }
 
 /** The printed footprint of the first layer and of the whole print (wet, from the path). */

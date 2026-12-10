@@ -1,7 +1,7 @@
 {
   "name": "makeapot",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "Browser-based slicer for clay 3D printing (WASP delta printers)",
   "scripts": {
