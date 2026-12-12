@@ -11,6 +11,7 @@ import { ShapeHandles } from './ShapeHandles';
 import { Toolpath } from './Toolpath';
 import { GlideStop } from './GlideStop';
 import { ViewCube, ViewCubeBridge } from './ViewCube';
+import { Measure } from './Measure';
 
 // -1 = "no action" for OrbitControls (typed as MOUSE/TOUCH only because three's types are narrow)
 const NONE = -1;
@@ -45,6 +46,7 @@ export function Viewport({ mesh }: { mesh: Float32Array | null }) {
         <Toolpath />
         <PrintPreview />
         <PostEffects />
+        <Measure />
         {mesh && <CameraRig mesh={mesh} />}
         <ViewCubeBridge />
         <OrbitControls

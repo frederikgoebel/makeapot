@@ -28,6 +28,7 @@ const USED_FOR: Record<string, string> = {
   'clipper-lib': 'Polygon offsetting and clipping',
   fflate: 'Zip files (projects)',
   rhino3dm: 'Rhino 3DM export',
+  'three-mesh-bvh': 'Fast picking on the model (measure tool)',
   '@types/clipper-lib': 'Type definitions (not in the app)',
   '@fontsource-variable/dm-sans': 'Typeface (DM Sans)',
 };

@@ -39,6 +39,9 @@ interface UiState {
   showHandles: boolean;
   /** keep the shape handles visible in the Layers / Print preview views while designing */
   paint: PaintState;
+  /** the measure tool: on, distance between two points or radius from the Z axis, the second point kept at the height of the first */
+  measure: MeasureState;
+  setMeasure: (patch: Partial<MeasureState>) => void;
   /** model view: show where the textures' masks apply */
   showMasks: boolean;
   setShowMasks: (v: boolean) => void;
@@ -67,12 +70,23 @@ interface UiState {
   patchPaint: (patch: Partial<Omit<PaintState, 'textureId'>>) => void;
 }
 
+export type MeasureMode = 'distance' | 'radius';
+
+export interface MeasureState {
+  on: boolean;
+  mode: MeasureMode;
+  /** distance: the second point stays at the height of the first */
+  samePlane: boolean;
+}
+
 export const useUiStore = create<UiState>()((set) => ({
   view: 'model',
   colorMode: 'height',
   showBeads: false,
   ohLoad: true,
   setOhLoad: (ohLoad) => set({ ohLoad }),
+  measure: { on: false, mode: 'distance', samePlane: false },
+  setMeasure: (patch) => set((s) => ({ measure: { ...s.measure, ...patch } })),
   showMasks: false,
   setShowMasks: (showMasks) => set({ showMasks }),
   selectedTex: null,

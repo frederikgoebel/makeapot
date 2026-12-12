@@ -93,3 +93,34 @@
 .hotDot {
   fill: rgb(120 150 166 / 0.9);
 }
+
+/* measure tool */
+.measureDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ffd166;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.55);
+  pointer-events: none;
+}
+.measureLabel {
+  display: grid;
+  gap: 1px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgb(20 20 22 / 0.88);
+  border: 1px solid #ffd166;
+  color: #fff;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-18px);
+}
+.measureLabel small {
+  color: rgb(255 255 255 / 0.65);
+  font-size: 11px;
+}
+.measureFaded {
+  opacity: 0.7;
+}

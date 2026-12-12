@@ -13,6 +13,20 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.1.1',
+    date: '2026-12-10',
+    kind: 'patch',
+    changes: [{ theme: 'Preview', items: ['Measure tool follows the layer range'] }],
+  },
+  {
+    version: '1.1.0',
+    date: '2026-12-10',
+    kind: 'minor',
+    changes: [
+      { theme: 'Preview', items: ['Measure tool: distance and radius, print and dried size'] },
+    ],
+  },
+  {
     version: '1.0.1',
     date: '2026-12-10',
     kind: 'patch',

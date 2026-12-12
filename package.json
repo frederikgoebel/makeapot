@@ -1,7 +1,7 @@
 {
   "name": "makeapot",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.1",
   "type": "module",
   "description": "Browser-based slicer for clay 3D printing (WASP delta printers)",
   "scripts": {
@@ -25,6 +25,7 @@
     "react-dom": "^19.3.1",
     "rhino3dm": "^8.17.0",
     "three": "^0.187.0",
+    "three-mesh-bvh": "^0.8.3",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

@@ -289,6 +289,48 @@ const LOOK_HINTS: Record<Look, string> = {
     'Lit from a picture of a clay sphere, as in sculpting programs: the same from every side, no shadows.',
 };
 
+const MEASURE_MODES = [
+  ['distance', 'Distance'],
+  ['radius', 'Radius'],
+] as const;
+
+/** The measure tool: on / off, distance or radius, the second point at the same height. */
+function MeasureOptions() {
+  const m = useUiStore((s) => s.measure);
+  const set = useUiStore((s) => s.setMeasure);
+  return (
+    <div className={styles.viewOpts}>
+      <Check
+        label="Measure"
+        title="Measure on the model, at print size and dried size (after shrinkage). Click two points for a distance, or one point for its radius around the bed centre. Esc clears."
+        checked={m.on}
+        onChange={(on) => set({ on })}
+      />
+      {m.on && (
+        <>
+          <Segmented
+            label="Measure"
+            value={m.mode}
+            options={MEASURE_MODES}
+            onChange={(mode) => set({ mode })}
+          />
+          {m.mode === 'distance' && (
+            <Check
+              label="Same height"
+              title="The second point stays at the height of the first (in its horizontal plane)"
+              checked={m.samePlane}
+              onChange={(samePlane) => set({ samePlane })}
+            />
+          )}
+          <span className={styles.dimmed}>
+            {m.mode === 'distance' ? 'Click two points on the model' : 'Click a point on the model'}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * View selection with the options of the current view below it: analysis colours and bead size
  * for Layers, the look for the print preview, the mask overlay for Model.
@@ -383,6 +425,7 @@ export function ViewBar() {
           </>
         )}
       </div>
+      {!painting && <MeasureOptions />}
       {painting && (
         <div className={styles.paintBadge}>
           {placing

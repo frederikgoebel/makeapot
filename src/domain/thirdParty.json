@@ -94,6 +94,15 @@
       "hasText": true
     },
     {
+      "name": "three-mesh-bvh",
+      "version": "0.8.3",
+      "license": "MIT",
+      "url": "https://github.com/gkjohnson/three-mesh-bvh",
+      "author": "Garrett Johnson",
+      "direct": true,
+      "hasText": true
+    },
+    {
       "name": "zustand",
       "version": "5.1.0",
       "license": "MIT",
@@ -259,7 +268,7 @@
     },
     {
       "name": "cross-spawn",
-      "version": "7.0.6",
+      "version": "7.1.2",
       "license": "MIT",
       "url": "https://github.com/moxystudio/node-cross-spawn",
       "author": "André Cruz",
@@ -492,15 +501,6 @@
       "license": "MIT",
       "url": "https://github.com/mrdoob/three.js",
       "author": "mrdoob",
-      "direct": false,
-      "hasText": true
-    },
-    {
-      "name": "three-mesh-bvh",
-      "version": "0.8.3",
-      "license": "MIT",
-      "url": "https://github.com/gkjohnson/three-mesh-bvh",
-      "author": "Garrett Johnson",
       "direct": false,
       "hasText": true
     },
