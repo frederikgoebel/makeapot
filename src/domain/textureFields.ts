@@ -63,6 +63,7 @@ export const REDUCE_HINTS = {
 
 export const FIELDS: Record<TextureType, TexField[]> = {
   group: [],
+  cutout: [],
   reduce: [
     {
       key: 'ohAngle',

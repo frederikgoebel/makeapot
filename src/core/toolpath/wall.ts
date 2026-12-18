@@ -2,11 +2,20 @@ import { curvatureAt } from '../geometry/contour';
 import { angleU } from '../textures/mask';
 import { programFor } from '../textures/program';
 import { newReduceState, type ReduceState, type TexCtx } from '../textures/textures';
-import { FEATURE_TOP, FEATURE_TRAVEL, FEATURE_WALL, type SliceSettings } from '../types';
+import {
+  FEATURE_GAP,
+  FEATURE_TOP,
+  FEATURE_TRAVEL,
+  FEATURE_WALL,
+  type SliceSettings,
+} from '../types';
 import { nominalWidth } from './bead';
 import type { PathBuilder } from './PathBuilder';
 import { arcRuns, hasTop, outsideRoute, pushTravel, TRAVEL_CLEAR, type Pt2 } from './travel';
 import { floorBelowLayers, floorInsideLayers, type Ring, type RingSet } from './rings';
+
+/** marks a ring point that was cut out, so the bead above it is known to hang over nothing */
+const CUT = Infinity;
 
 const MIN_SPEED = 5;
 
@@ -141,10 +150,20 @@ export function addWall(path: PathBuilder, set: RingSet, s: SliceSettings): void
       y = cy + dx * sn + dy * c;
     }
     let overhang = 0;
-    if (prev && feature === FEATURE_WALL && !Number.isNaN(prev[2 * kk])) {
+    if (prev && feature === FEATURE_WALL && prev[2 * kk] === CUT) {
+      // a cutout below: nothing carries this bead
+      overhang = 90;
+    } else if (prev && feature === FEATURE_WALL && !Number.isNaN(prev[2 * kk])) {
       const out = (x - prev[2 * kk]) * nx + (y - prev[2 * kk + 1]) * ny;
       // a single bead has open space on both sides: leaning in hangs over the inside
       overhang = (Math.atan2(Math.abs(out), h) * 180) / Math.PI;
+    }
+    // cutouts: the nozzle keeps following the wall without clay (raised by the Z hop if wanted)
+    if (tex.cuts && feature === FEATURE_WALL && path.count > 0 && tex.cut(ctx)) {
+      path.push(x, y, z + (s.gapHop ? s.zHop : 0), FEATURE_GAP, speed);
+      cur[2 * kk] = CUT;
+      arc += A.perimeter / N;
+      return;
     }
     cur[2 * kk] = x;
     cur[2 * kk + 1] = y;

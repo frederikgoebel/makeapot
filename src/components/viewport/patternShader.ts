@@ -1,3 +1,4 @@
+import { GRID_DEFAULTS, gridParams } from '../../core/textures/grid';
 import {
   DataTexture,
   Vector2,
@@ -12,6 +13,7 @@ import {
   MAX_STOPS,
   SHADER_SEED_OFFSETS,
   shaderNoiseTable,
+  tileCount,
 } from '../../core/textures/noise';
 import { DEFAULT_PLACEMENT } from '../../core/textures/placement';
 import type { MaskPattern, PatternKind } from '../../core/types';
@@ -25,9 +27,10 @@ import type { MaskPattern, PatternKind } from '../../core/types';
  *
  * Two slots: 0 = the mask pattern, 1 = an Offset texture's own pattern.
  * Slot modes: 0 = nothing (1 everywhere), 1 = unwrapped texture, 2 = computed here,
- * 3 = picture, 4 = 0 everywhere (a picture that is not loaded yet).
+ * 3 = picture, 4 = 0 everywhere (a picture that is not loaded yet), 5 = grid of shapes (a
+ * painted shape in the picture's sampler).
  */
-export type SlotMode = 0 | 1 | 2 | 3 | 4;
+export type SlotMode = 0 | 1 | 2 | 3 | 4 | 5;
 
 const KIND_CODE: Partial<Record<PatternKind, number>> = {
   simplex: 0,
@@ -38,6 +41,9 @@ const KIND_CODE: Partial<Record<PatternKind, number>> = {
   stripes: 5,
   checker: 6,
   gradient: 7,
+  squares: 8,
+  circles: 9,
+  triangles: 10,
 };
 
 /** How a slot draws a pattern (with or without its picture loaded). */
@@ -45,6 +51,7 @@ export function slotMode(p: MaskPattern | null, hasImage: boolean, own: boolean)
   if (!p || p.kind === 'everywhere') return 0;
   if (p.kind === 'curvature') return 1;
   if (p.kind === 'image') return hasImage ? 3 : own ? 4 : 0;
+  if (p.kind === 'grid') return 5;
   return 2;
 }
 
@@ -109,6 +116,8 @@ export function setSlot(
   p: MaskPattern | null,
   tex: { raster: Texture | null; pic: Texture | null; noise: Texture | null },
   blank: Texture,
+  /** the model's widest distance from the Z axis (grid: how many tiles fit around) */
+  ext = 100,
 ): void {
   u.mode.value = mode;
   // unused samplers get the blank texture (never a disposed one)
@@ -116,6 +125,18 @@ export function setSlot(
   u.pic.value = tex.pic ?? blank;
   u.noise.value = tex.noise ?? blank;
   if (!p) return;
+  if (p.kind === 'grid') {
+    // grid (gridValue in grid.ts): shape, tiles around, tile height, shape share around;
+    // row shift, column shift, shape share up; invert, grid moved around (tiles) and up (mm)
+    const g = gridParams(p, ext);
+    const shape = { circles: 0, squares: 1, triangles: 2, painted: 3 }[
+      p.gridShape ?? GRID_DEFAULTS.gridShape
+    ];
+    u.a.value.set(shape, g.around, g.pitch, g.fillU);
+    u.b.value.set(g.shiftRow, g.shiftCol, g.fillV, 0);
+    u.c.value.set(p.invert ? 1 : 0, g.offU, g.offV, 0);
+    return;
+  }
   u.a.value.set(
     KIND_CODE[p.kind] ?? 0,
     Math.max(0.5, p.scale),
@@ -124,7 +145,13 @@ export function setSlot(
   );
   u.b.value.set(p.warp, p.rotate, p.coverage, p.softness);
   const stops = p.kind === 'gradient' && p.stops && p.stops.length >= 2 ? gradientStops(p) : [];
-  u.c.value.set(p.invert ? 1 : 0, Math.round(p.seed), stops.length, 0);
+  // the shape grids: tiles around x 1000 + tiles up
+  u.c.value.set(
+    p.invert ? 1 : 0,
+    Math.round(p.seed),
+    stops.length,
+    tileCount(p.tilesU) * 1000 + Math.min(999, tileCount(p.tilesV)),
+  );
   stops.forEach((st, i) => u.g.value[i].set(st.at, st.value));
   const pl = p.place ?? DEFAULT_PLACEMENT;
   u.pa.value.set((pl.angle * Math.PI) / 180, pl.zc, pl.width, pl.hgt);
@@ -267,6 +294,22 @@ float patField(sampler2D t, vec4 A, vec4 B, vec4 C, float ang, float rad, float 
     q.y += w * simplex3(t, vec3(q.x * 0.6, q.y * 0.6 + 7.1, q.z * 0.6), 7);
     q.z += w * simplex3(t, vec3(q.x * 0.6, q.y * 0.6, q.z * 0.6 + 3.7), 8);
   }
+  if (kind > 7.5) {
+    // grids of shapes (shapeField in noise.ts)
+    float nu = floor(C.w / 1000.0);
+    float nv = C.w - nu * 1000.0;
+    float gy = v * nv;
+    float gx = u * nu + (kind > 9.5 ? 0.5 * mod(floor(gy), 2.0) : 0.0);
+    vec2 f = fract(vec2(gx, gy)) - 0.5;
+    float d;
+    if (kind < 8.5) d = 2.0 * max(abs(f.x), abs(f.y));
+    else if (kind < 9.5) d = 2.0 * length(f);
+    else {
+      float y = f.y + 1.0 / 6.0;
+      d = max(-3.0 * y, max(1.5 * (2.0 * f.x + y), 1.5 * (-2.0 * f.x + y)));
+    }
+    return clamp(1.0 - 0.5 * d, 0.0, 1.0);
+  }
   if (kind < 2.5) return clamp(0.5 + 0.75 * fbm3(t, q, A.z, kind), 0.0, 1.0);
   if (kind < 3.5) return clamp(1.0 - worley(q, seed).x * 1.3, 0.0, 1.0);
   if (kind < 4.5) {
@@ -343,6 +386,29 @@ float picAt(sampler2D pic, vec4 PA, vec4 PB, vec4 PC, float ang, float rad, floa
   if (pu < 0.0 || pu > 1.0 || pv < 0.0 || pv > 1.0) return -1.0;
   return g;
 }
+// a grid of shapes (gridValue in grid.ts); the painted shape is in pic
+float gridAt(sampler2D pic, vec4 A, vec4 B, vec4 C, float u, float z) {
+  float gx = u * A.y - C.y;
+  float gy = (z - C.z) / A.z;
+  gx += B.x * mod(floor(gy), 2.0);
+  gy += B.y * mod(floor(gx), 2.0);
+  vec2 s = (fract(vec2(gx, gy)) - 0.5) / vec2(A.w, B.z);
+  float m;
+  if (A.x > 2.5) {
+    m = abs(s.x) <= 0.5 && abs(s.y) <= 0.5 ? texture2D(pic, s + 0.5).r : 0.0;
+  } else {
+    float d;
+    if (A.x < 0.5) d = 2.0 * length(s);
+    else if (A.x < 1.5) d = 2.0 * max(abs(s.x), abs(s.y));
+    else {
+      float py = s.y + 1.0 / 6.0;
+      d = max(-3.0 * py, max(1.5 * (2.0 * s.x + py), 1.5 * (-2.0 * s.x + py)));
+    }
+    float h = (B.w / 100.0) * 0.5 + 1e-3;
+    m = 1.0 - pSmooth(1.0 - h, 1.0 + h, d);
+  }
+  return C.x > 0.5 ? 1.0 - m : m;
+}
 float slotValue(float mode, sampler2D raster, sampler2D pic, sampler2D t, vec4 A, vec4 B, vec4 C,
     vec2 G[${MAX_STOPS}], vec4 PA, vec4 PB, vec4 PC, vec2 uv, float ang, float rad, float z, vec3 dpx, vec3 dpy) {
   if (mode < 0.5) return 1.0;
@@ -353,6 +419,7 @@ float slotValue(float mode, sampler2D raster, sampler2D pic, sampler2D t, vec4 A
     if (g < 0.0) return 0.0;
     return C.x > 0.5 ? 1.0 - g : g;
   }
+  if (mode > 4.5) return gridAt(pic, A, B, C, uv.x, z);
   return 0.0;
 }
 // both slots at a point of the model (position p, unwrapped uv)

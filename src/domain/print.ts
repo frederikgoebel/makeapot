@@ -1,3 +1,4 @@
+import { GRID_DEFAULTS } from '../core/textures/grid';
 import { DEFAULT_PATTERN } from '../core/textures/noise';
 import type { CurvePoint } from '../core/textures/curve';
 import type {
@@ -7,6 +8,7 @@ import type {
   TopCurves,
   TextureLayer,
   TextureType,
+  GridShape,
 } from '../core/types';
 
 /** Settings that belong to one print rather than to a machine, nozzle or clay. */
@@ -20,6 +22,8 @@ export interface PrintSettings {
   mode: PrintMode;
   seamAngle: number;
   topFinish: boolean;
+  /** across a cutout the nozzle follows the wall without clay: raised by the Z hop when on */
+  gapHop: boolean;
   topCurves: TopCurves;
   /** degrees from vertical below which a face counts as top surface */
   topAngle: number;
@@ -27,6 +31,7 @@ export interface PrintSettings {
   wallCount: number;
   infillDensity: number;
   infillPattern: InfillPattern;
+  infillZigzagWidth: number;
   infillAngle: number;
   /** Standard layers: solid top layers (count, fill pattern, line angle, spacing % of the width, printed above the model instead of in its last layers) */
   topLayers: number;
@@ -70,11 +75,13 @@ export const DEFAULT_PRINT: PrintSettings = {
   mode: 'spiral',
   seamAngle: 0,
   topFinish: true,
+  gapHop: false,
   topCurves: 'closed',
   topAngle: 35,
   wallCount: 1,
   infillDensity: 0,
   infillPattern: 'lines',
+  infillZigzagWidth: 15,
   infillAngle: 45,
   topLayers: 0,
   topPattern: 'lines',
@@ -133,6 +140,7 @@ export const TEXTURE_NAMES: Record<TextureType, string> = {
   offset: 'Offset',
   reduce: 'Reduce overhangs',
   group: 'Group',
+  cutout: 'Cutouts',
 };
 
 /** Outdent presets: out layer by layer, then back in slowly or in one go (bridging the gap). */
@@ -213,6 +221,18 @@ export function newTexture(type: TextureType): TextureLayer {
       return { ...base, amplitude: 40, count: 0, wavelength: 0 };
     case 'reduce':
       return { ...base, amplitude: 100, count: 0, ohAngle: 35, ohSmooth: 20, ohInward: true };
+    case 'cutout':
+      // a grid of round holes to start from; the mask decides what is cut out
+      return {
+        ...base,
+        amplitude: 0,
+        count: 0,
+        from: 10,
+        solidFrom: 10,
+        solid: 90,
+        to: 90,
+        maskPattern: { ...DEFAULT_PATTERN, kind: 'grid', softness: 0, ...GRID_DEFAULTS },
+      };
     case 'group':
       return { ...base, name: 'Group', amplitude: 0, count: 0 };
     case 'sling':
@@ -226,4 +246,39 @@ export function newTexture(type: TextureType): TextureLayer {
         rotStep: 15,
       };
   }
+}
+
+/**
+ * A 1.4.0 Grid texture (its grid settings on the texture itself) as a cutout with a Grid mask
+ * pattern; every other texture as it is.
+ */
+export function migrateGridTexture(t: TextureLayer): TextureLayer {
+  const o = t as TextureLayer & {
+    gridShape?: GridShape;
+    gridSpacingU?: number;
+    gridSpacingV?: number;
+    gridSize?: number;
+    gridShiftRow?: number;
+    gridShiftCol?: number;
+  };
+  if (t.type !== 'cutout' || o.gridShape === undefined) return t;
+  const size = o.gridSize ?? GRID_DEFAULTS.gridW;
+  const { gridShape, gridSpacingU, gridSpacingV, gridSize, gridShiftRow, gridShiftCol, ...rest } =
+    o;
+  void gridSize;
+  return {
+    ...rest,
+    maskPattern: {
+      ...DEFAULT_PATTERN,
+      kind: 'grid',
+      softness: 0,
+      gridShape: gridShape === 'painted' ? 'circles' : gridShape,
+      gridW: size,
+      gridH: size,
+      gridSpaceU: Math.max(0, (gridSpacingU ?? 30) - size),
+      gridSpaceV: Math.max(0, (gridSpacingV ?? 30) - size),
+      gridShiftRow: gridShiftRow ?? 0,
+      gridShiftCol: gridShiftCol ?? 0,
+    },
+  };
 }

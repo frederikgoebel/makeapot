@@ -1,4 +1,5 @@
 import {
+  FEATURE_GAP,
   FEATURE_TRAVEL,
   FEATURE_WIPE,
   FEATURE_WALL,
@@ -50,8 +51,8 @@ export function computeStats(
       volMm3 += s.extrusionRate * dwell[i];
     }
     if (i === 0) continue;
-    if (feature[i] === FEATURE_WIPE) {
-      // the seam blend: at print speed, no clay
+    if (feature[i] === FEATURE_WIPE || feature[i] === FEATURE_GAP) {
+      // the seam blend, across cutouts: at print speed, no clay
       timeS +=
         Math.hypot(
           xyz[3 * i] - xyz[3 * i - 3],

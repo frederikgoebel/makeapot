@@ -6,6 +6,7 @@ import {
   FEATURE_TRAVEL,
   FEATURE_WALL,
   FEATURE_WIPE,
+  FEATURE_GAP,
   type SliceSettings,
   type ToolpathResult,
 } from '../types';
@@ -23,6 +24,7 @@ const FEATURE_NAME: Record<number, string> = {
   [FEATURE_TOP]: 'TOP',
   [FEATURE_INFILL]: 'FILL',
   [FEATURE_WIPE]: 'SEAM-BLEND',
+  [FEATURE_GAP]: 'CUTOUT',
 };
 
 /**
@@ -99,10 +101,11 @@ export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'):
       lastF = -1;
     }
     const f = r.feature[i];
-    if (R > 0 && f === FEATURE_TRAVEL && r.feature[i - 1] !== FEATURE_TRAVEL && !retracted) {
-      // pull the clay back before a travel move (short hops are not worth it)
+    const away = (g: number) => g === FEATURE_TRAVEL || g === FEATURE_GAP;
+    if (R > 0 && away(f) && !away(r.feature[i - 1]) && !retracted) {
+      // pull the clay back before a travel move or across a cutout (short hops are not worth it)
       let len = 0;
-      for (let j = i; j < r.count && r.feature[j] === FEATURE_TRAVEL; j++)
+      for (let j = i; j < r.count && away(r.feature[j]); j++)
         len += Math.hypot(
           xyz[3 * j] - xyz[3 * j - 3],
           xyz[3 * j + 1] - xyz[3 * j - 2],
@@ -115,7 +118,7 @@ export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'):
         lastF = -1;
       }
     }
-    if (retracted && f !== FEATURE_TRAVEL) {
+    if (retracted && !away(f)) {
       e += R;
       out.push(`G1 E${e.toFixed(4)} F${retractF} ; unretract`);
       retracted = false;
@@ -133,7 +136,7 @@ export function buildGcode(r: ToolpathResult, s: SliceSettings, name = 'model'):
     if (fPart) lastF = F;
     if (f === FEATURE_TRAVEL) {
       out.push(`G0 X${X(x)} Y${Y(y)} Z${fmt(z)}${fPart}`);
-    } else if (f === FEATURE_WIPE) {
+    } else if (f === FEATURE_WIPE || f === FEATURE_GAP) {
       // seam blend: over the start of the loop again, rising, without pushing clay
       out.push(`G1 X${X(x)} Y${Y(y)} Z${fmt(z)}${fPart}`);
     } else {

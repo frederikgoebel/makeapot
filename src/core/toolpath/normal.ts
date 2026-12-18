@@ -1,3 +1,4 @@
+import { zigzagBand } from './zigzag';
 import {
   centroid,
   curvatureAt,
@@ -11,6 +12,7 @@ import { programFor } from '../textures/program';
 import type { TexCtx } from '../textures/textures';
 import {
   FEATURE_FLOOR,
+  FEATURE_GAP,
   FEATURE_INFILL,
   FEATURE_TOP,
   FEATURE_WALL,
@@ -71,13 +73,19 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
   const curved = tex.curved;
   const joinDist = 2.5 * nominalWidth(s);
   const seamRad = (s.seamAngle * Math.PI) / 180;
-  const open = s.topCurves === 'open';
+  // open top curves only matter where the model has an open (not flat) top edge: loops with
+  // stretches on the top surface. A model closed all round (a sphere, a dome) has none.
+  const open =
+    s.topCurves === 'open' && set.loops.some((ls) => ls.some((l) => l.cap.some((f) => f)));
   let arc = 0;
   // printed wall lines of the layer below (outer and inner walls apart) and of this layer
-  let below: { outer: SegmentGrid; inner: SegmentGrid } | null = null;
-  let rec: { outer: Poly[]; inner: Poly[] } = { outer: [], inner: [] };
+  // (cut: the stretches of the outer walls that were cut out, so the beads above them hang free)
+  let below: { outer: SegmentGrid; inner: SegmentGrid; cut: SegmentGrid } | null = null;
+  let rec: { outer: Poly[]; inner: Poly[]; cut: Poly[] } = { outer: [], inner: [], cut: [] };
   let recC: Curve | null = null;
   let recK = -1;
+  let cutC: Curve | null = null;
+  let cutK = -1;
   /** the texture offsets the outer walls of this layer were printed with, per curve and point */
   let usedOff = new Map<Curve, Float64Array>();
   /** floor layers: plain walls (the textures start above the floor, as in the other modes) */
@@ -90,6 +98,13 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     lines[lines.length - 1].push([x, y]);
     recC = c;
     recK = kk;
+  };
+  /** remember a cut-out point of the wall the same way, in its own lines */
+  const recordCut = (c: Curve, kk: number, x: number, y: number) => {
+    if (cutC !== c || kk !== (cutK + 1) % c.n || rec.cut.length === 0) rec.cut.push([]);
+    rec.cut[rec.cut.length - 1].push([x, y]);
+    cutC = c;
+    cutK = kk;
   };
 
   const curvesOf = (j: number): Curve[] => {
@@ -124,21 +139,13 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       ? Math.min(s.printSpeed, Math.max(MIN_SPEED, len / s.minLayerTime))
       : s.printSpeed;
 
-  const emit = (
-    c: Curve,
-    k: number,
-    z: number,
-    speed: number,
-    travel: boolean,
-    route?: [number, number][],
-  ) => {
+  /** the texture context of point k of a curve at printed height z */
+  const ctxAt = (c: Curve, k: number, z: number): TexCtx => {
     const kk = k % c.n;
     const bx = c.xy[2 * kk];
     const by = c.xy[2 * kk + 1];
-    const nx = c.nxy[2 * kk];
-    const ny = c.nxy[2 * kk + 1];
     const zr = z - zOff;
-    const ctx: TexCtx = {
+    return {
       z: zr,
       H,
       t: k / c.n,
@@ -158,6 +165,23 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       curv: curved ? curvatureAt(c.nxy, kk, c.n, c.perimeter) : 0,
       step: c.perimeter / c.n,
     };
+  };
+
+  const emit = (
+    c: Curve,
+    k: number,
+    z: number,
+    speed: number,
+    travel: boolean,
+    route?: [number, number][],
+  ) => {
+    const kk = k % c.n;
+    const bx = c.xy[2 * kk];
+    const by = c.xy[2 * kk + 1];
+    const nx = c.nxy[2 * kk];
+    const ny = c.nxy[2 * kk + 1];
+    const zr = z - zOff;
+    const ctx = ctxAt(c, k, z);
     const off = !c.inner && !plain ? tex.offset(ctx) : 0;
     if (off !== 0) {
       let a = usedOff.get(c);
@@ -180,8 +204,22 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       record(c, kk, x, y, true);
       return;
     }
+    // a cutout: on along the wall without clay (raised by the Z hop if wanted)
+    if (cutFlags(c)?.[kk]) {
+      path.push(x, y, z + (s.gapHop ? s.zHop : 0), FEATURE_GAP, speed);
+      recordCut(c, kk, x, y);
+      return;
+    }
     const dwell = !c.inner && !plain ? tex.dwell(ctx, h, 1 / c.n) : 0;
-    const overhang = overhangAngle(below && (c.inner ? below.inner : below.outer), x, y, nx, ny, h);
+    const overhang = overhangAngle(
+      below && (c.inner ? below.inner : below.outer),
+      x,
+      y,
+      nx,
+      ny,
+      h,
+      below?.cut,
+    );
     path.push(
       x,
       y,
@@ -202,8 +240,8 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
   const walls = Math.max(s.infillDensity > 0 && !open ? 0 : 1, Math.round(s.wallCount));
   // solid top layers (closed curves only): the model's last layers, or extra layers above it
   const T = open ? 0 : Math.max(0, Math.round(s.topLayers));
-  // infill needs closed regions, so it is not combined with open top curves
-  const infillOn = s.infillDensity > 0 && !open;
+  // infill needs closed regions: not on layers where the wall is open (see printLayer)
+  const infillOn = s.infillDensity > 0;
 
   /**
    * The layer's area shrunk by `d` (all of its curves together, holes included), as loops. Done
@@ -246,7 +284,73 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       };
     });
 
-  /** the lines of a curve: its whole closed loop, or (open top) the stretches that are not top */
+  /**
+   * Cutouts of the layer being printed: which points of each outline are cut out, and the area
+   * of the holes through the walls (the cut stretches of the outlines, as deep as the walls and a
+   * bead more), which cuts the inner walls and the infill too.
+   */
+  let cutOf = new Map<Curve, Uint8Array>();
+  let cutRegion: Region | null = null;
+  let cutLoops: Pt[][] = [];
+
+  const findCuts = (base: Curve[], z: number) => {
+    cutOf = new Map();
+    cutRegion = null;
+    cutLoops = [];
+    if (!tex.cuts) return;
+    const depth = (Math.max(1, walls) + 1) * w;
+    const holes: Pt[][] = [];
+    for (const c of base) {
+      if (c.inner) continue;
+      const f = new Uint8Array(c.n);
+      let any = false;
+      for (let k = 0; k < c.n; k++)
+        if (tex.cut(ctxAt(c, k, z))) {
+          f[k] = 1;
+          any = true;
+        }
+      if (!any) continue;
+      cutOf.set(c, f);
+      // each cut stretch (one point more on both ends) and the same moved inward
+      for (const run of arcRuns(
+        Uint8Array.from(f, (v) => 1 - v),
+        c.n,
+      )) {
+        const ks = [(run[0] - 1 + c.n) % c.n, ...run, (run[run.length - 1] + 1) % c.n];
+        const out: Pt[] = ks.map((k) => [c.xy[2 * k], c.xy[2 * k + 1]]);
+        const inn: Pt[] = ks.map((k) => [
+          c.xy[2 * k] - c.nxy[2 * k] * depth,
+          c.xy[2 * k + 1] - c.nxy[2 * k + 1] * depth,
+        ]);
+        holes.push([...out, ...inn.reverse()]);
+      }
+    }
+    if (!holes.length) return;
+    cutRegion = regionFromPts(holes);
+    cutLoops = regionPts(cutRegion);
+  };
+
+  /** cut points of a curve: from the outline's own cutouts, or (inner walls) inside the holes */
+  const noCut = new Uint8Array(0);
+  const cutFlags = (c: Curve): Uint8Array | null => {
+    const known = cutOf.get(c);
+    if (known) return known === noCut ? null : known;
+    if (!cutLoops.length || !c.inner) return null;
+    const f = new Uint8Array(c.n);
+    let any = false;
+    for (let k = 0; k < c.n; k++)
+      if (insideLoops(cutLoops, c.xy[2 * k], c.xy[2 * k + 1])) {
+        f[k] = 1;
+        any = true;
+      }
+    cutOf.set(c, any ? f : noCut);
+    return any ? f : null;
+  };
+
+  /**
+   * the lines of a curve: its whole closed loop, or (open top) the stretches that are not top
+   * surface. Cutouts do not split it: the nozzle follows the wall across them without clay.
+   */
   const linesOf = (c: Curve): number[][] =>
     open && !c.inner ? arcRuns(c.cap, c.n) : [Array.from({ length: c.n + 1 }, (_, k) => k)];
 
@@ -285,7 +389,13 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
       if (rev) run.reverse();
       if (todo[t].runs.length === 0) todo.splice(t, 1);
       const speed = speedOf(c.perimeter);
-      const needTravel = n < 0 || bd > joinDist;
+      const k0 = run[0] % c.n;
+      // a short link is extruded, but never across a cutout
+      const needTravel =
+        n < 0 ||
+        bd > joinDist ||
+        (cutLoops.length > 0 &&
+          insideLoops(cutLoops, (lx + c.xy[2 * k0]) / 2, (ly + c.xy[2 * k0 + 1]) / 2));
       const route =
         needTravel && n >= 0 && lastC === c
           ? outsideRoute(c, c.n, lastK, run[0], TRAVEL_CLEAR)
@@ -340,11 +450,26 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     const d = walls === 0 ? 0.5 * w : (walls - 0.1) * w;
     let polys = insetLoops(base, d);
     if (skip?.length) polys = regionPts(subtract(regionFromPts(polys), skip));
+    if (cutRegion) polys = regionPts(subtract(regionFromPts(polys), cutRegion));
     if (!polys.length) return;
     const density = s.infillDensity;
+    // zigzag: a second wall and one continuous zigzag to it (layers with a solid top area, or
+    // too thin for the second wall, get plain lines)
+    if (s.infillPattern === 'zigzag' && !skip?.length && !cutRegion) {
+      const band = zigzagBand(polys, s.infillZigzagWidth, (2 * w) / Math.max(0.01, density / 100));
+      if (band) {
+        for (const loop of band.inner) {
+          loop.forEach(([x, y], k) => pushFill(x, y, z, FEATURE_WALL, k === 0));
+          pushFill(loop[0][0], loop[0][1], z, FEATURE_WALL, false);
+        }
+        for (const zz of band.zigzags)
+          zz.forEach(([x, y], k) => pushFill(x, y, z, FEATURE_INFILL, k === 0));
+        return;
+      }
+    }
     const { segs, spacing } = infillSegments(
       polys,
-      s.infillPattern,
+      s.infillPattern === 'zigzag' ? 'lines' : s.infillPattern,
       density,
       w,
       s.infillAngle,
@@ -446,8 +571,11 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
    */
   const printLayer = (base: Curve[], j: number, z: number, solid?: 'top' | 'floor') => {
     plain = solid === 'floor';
-    rec = { outer: [], inner: [] };
+    if (solid) findCuts([], z);
+    else findCuts(base, z);
+    rec = { outer: [], inner: [], cut: [] };
     recC = null;
+    cutC = null;
     usedOff = new Map();
     if (walls > 0) printCurves(base, z);
     // the extra walls, infill and top follow the outer wall as printed (textures moved it)
@@ -456,7 +584,9 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     const tw = tex.twist(zr, H);
     const main = base.reduce((a, c) => (Math.abs(c.area) > Math.abs(a.area) ? c : a), base[0]);
     twistNow = { a: tw, cx: main?.cx ?? 0, cy: main?.cy ?? 0 };
-    if (!open)
+    // this layer's wall has open stretches (on the top surface): no insets or infill inside it
+    const layerOpen = open && base.some((c) => !c.inner && c.cap.some((f) => f));
+    if (!layerOpen)
       for (let i = 1; i < walls; i++) {
         const wave = insetCurves(tb, i * w);
         if (!wave.length) break;
@@ -465,10 +595,14 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
     const zone = solid ? null : topZone(j);
     if (solid) printTop(tb, j, z, 'all', solid === 'floor' ? FLOOR_FILL : TOP_FILL);
     else {
-      if (infillOn) printInfill(tb, j, z, zone);
+      if (infillOn && !layerOpen) printInfill(tb, j, z, zone);
       if (zone) printTop(tb, j, z, zone);
     }
-    below = { outer: new SegmentGrid(rec.outer), inner: new SegmentGrid(rec.inner) };
+    below = {
+      outer: new SegmentGrid(rec.outer),
+      inner: new SegmentGrid(rec.inner),
+      cut: new SegmentGrid(rec.cut),
+    };
   };
 
   // floor: below the model (the outline of its first layer), or its first layers
@@ -485,4 +619,16 @@ export function addNormalWall(path: PathBuilder, set: RingSet, s: SliceSettings)
   if (s.topAbove)
     for (let t = 0; t < T; t++) printLayer(curvesOf(L - 1), L + t, (L + t + 1) * h + zOff, 'top');
   blendSeam(path, s); // the last loop too
+}
+
+/** even-odd: is (x, y) inside these loops */
+function insideLoops(loops: Pt[][], x: number, y: number): boolean {
+  let inside = false;
+  for (const l of loops)
+    for (let i = 0, j = l.length - 1; i < l.length; j = i++) {
+      const [xi, yi] = l[i];
+      const [xj, yj] = l[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+  return inside;
 }

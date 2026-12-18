@@ -1,3 +1,4 @@
+import { shapeKey } from '../core/textures/grid';
 import { useMemo } from 'react';
 import { paintedMask } from '../core/textures/mask';
 import { nominalWidth, mm3SToCm3Min } from '../core/toolpath/bead';
@@ -36,6 +37,8 @@ export function useSliceSettings(): SliceSettings {
         textures.map((t) => ({
           ...t,
           mask: paintedMask(t, masks[t.id]),
+          maskShape: masks[shapeKey(`${t.id}~mask`)] ?? null,
+          patternShape: masks[shapeKey(`${t.id}~pat`)] ?? null,
           maskImage: images[`${t.id}~mask`] ?? null,
           patternImage: images[`${t.id}~pat`] ?? null,
         })),

@@ -2,7 +2,9 @@ import {
   blobLift,
   dwellSeconds,
   flowFactor,
+  hasCutout,
   hasFlow,
+  isCut,
   hasReducer,
   needsCurvature,
   radialOffset,
@@ -30,6 +32,8 @@ export interface TextureProgram {
   readonly curved: boolean;
   /** the extrusion rate changes (flow) */
   readonly flows: boolean;
+  /** cutouts are in it: ask `cut` for every wall point */
+  readonly cuts: boolean;
   /** how far the nozzle rises while standing still for a blob, mm */
   readonly lift: number;
   /** forget what was cached for the last wall (call before each wall) */
@@ -53,16 +57,21 @@ export interface TextureProgram {
   dwell(c: TexCtx, layerHeight: number, dt: number): number;
   /** extrusion multiplier at a point (1 = unchanged) */
   flow(c: TexCtx): number;
+  /** this wall point is cut out (not printed) */
+  cut(c: TexCtx): boolean;
 }
 
 /** The program of a plain layer stack. */
 export function layersProgram(layers: TextureLayer[]): TextureProgram {
   return {
     active: layers.length > 0,
-    moves: activeLayers(layers).some((t) => !isGroup(t) && t.type !== 'blobs' && t.type !== 'flow'),
+    moves: activeLayers(layers).some(
+      (t) => !isGroup(t) && t.type !== 'blobs' && t.type !== 'flow' && t.type !== 'cutout',
+    ),
     staged: hasReducer(layers),
     curved: needsCurvature(layers),
     flows: hasFlow(layers),
+    cuts: hasCutout(layers),
     lift: blobLift(layers),
     reset: resetTextureCache,
     offset: (c) => (layers.length ? radialOffset(layers, c) : 0),
@@ -71,6 +80,7 @@ export function layersProgram(layers: TextureLayer[]): TextureProgram {
     twist: (z, H) => (layers.length ? twistAngle(layers, z, H) : 0),
     dwell: (c, lh, dt) => (layers.length ? dwellSeconds(layers, c, lh, dt) : 0),
     flow: (c) => (layers.length ? flowFactor(layers, c) : 1),
+    cut: (c) => isCut(layers, c),
   };
 }
 

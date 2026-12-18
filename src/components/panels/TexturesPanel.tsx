@@ -1,3 +1,5 @@
+import { shapeKey } from '../../core/textures/grid';
+import { PaintTools } from './PaintTools';
 import type { BlendMode, TextureLayer, TextureType } from '../../core/types';
 import { BLENDS, FIELDS, REDUCE_HINTS } from '../../domain/textureFields';
 import { cancelPlacing, startPlacing } from '../../actions/placementActions';
@@ -31,7 +33,7 @@ import {
 import { useTextureClipboard } from '../../store/textureClipboard';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useUiStore } from '../../store/uiStore';
-import { Button, PanelBody, Segmented, SelectField, Toggle } from '../ui/controls';
+import { PanelBody, SelectField, Toggle } from '../ui/controls';
 import { TextureThumb } from './TextureThumb';
 import { PatternControls } from './PatternControls';
 import { CurveEditor } from '../ui/CurveEditor';
@@ -39,74 +41,6 @@ import { RangeSlider } from '../ui/RangeSlider';
 import { Slider } from '../ui/Slider';
 import { MenuButton } from '../ui/Menu';
 import styles from './panels.module.css';
-
-const BRUSH_MODES = [
-  ['add', 'Paint'],
-  ['erase', 'Erase'],
-] as const;
-
-export function PaintTools({ id }: { id: string }) {
-  const paint = useUiStore((s) => s.paint);
-  const patchPaint = useUiStore((s) => s.patchPaint);
-  const clear = useMaskStore((s) => s.clear);
-  const invert = useMaskStore((s) => s.invert);
-  return (
-    <div className={styles.paintTools}>
-      <p className={styles.hint}>
-        Drag on the model to paint where this texture applies. Right mouse button rotates the view.
-        Switch to Model to see the mask (with its pattern) on the surface.
-      </p>
-      <div className={styles.brushRow}>
-        <Segmented
-          label="Brush mode"
-          value={paint.erase ? 'erase' : 'add'}
-          options={BRUSH_MODES}
-          onChange={(m) => patchPaint({ erase: m === 'erase' })}
-        />
-        <Button small onClick={() => invert(id)} title="Swap painted and unpainted areas">
-          Invert
-        </Button>
-        <Button
-          small
-          onClick={() => clear(id)}
-          title="Remove everything painted: the texture applies everywhere again"
-        >
-          Clear mask
-        </Button>
-      </div>
-      <Slider
-        label="Brush size"
-        value={paint.radius}
-        min={2}
-        max={60}
-        step={1}
-        unit="mm"
-        hint="Diameter of the brush on the model, in mm."
-        onChange={(radius) => patchPaint({ radius })}
-      />
-      <Slider
-        label="Hardness"
-        value={paint.hardness}
-        min={0}
-        max={100}
-        step={1}
-        unit="%"
-        hint="Soft brushes fade out toward the edge."
-        onChange={(hardness) => patchPaint({ hardness })}
-      />
-      <Slider
-        label="Opacity"
-        value={paint.opacity}
-        min={5}
-        max={100}
-        step={1}
-        unit="%"
-        hint="How much one stroke adds: a stroke at 20% gives 20% of the texture, five strokes over the same spot give 100%. Within one stroke it does not build up."
-        onChange={(opacity) => patchPaint({ opacity })}
-      />
-    </div>
-  );
-}
 
 interface DragApi {
   start: (e: DragEvent) => void;
@@ -313,10 +247,50 @@ function IconButton({
   );
 }
 
-const WHERE_PAINT = [
-  ['all', 'Everywhere in range'],
-  ['painted', 'Painted area only'],
-] as const;
+/**
+ * Paint a texture's (or group's) mask: it applies everywhere until something is painted, then
+ * only where it is painted ("Clear mask" in the paint tools makes it apply everywhere again).
+ */
+function PaintMaskButton({ tex, small }: { tex: TextureLayer; small?: boolean }) {
+  const patch = useSettingsStore((s) => s.patchTexture);
+  const painting = useUiStore(
+    (s) => s.paint.textureId === tex.id && !s.paint.placeImage && !s.paint.shape,
+  );
+  const setPaintTexture = useUiStore((s) => s.setPaintTexture);
+  const painted = useMaskStore((s) => Boolean(s.masks[tex.id])) && tex.paintOnly !== false;
+  const what = isGroup(tex) ? 'group' : 'texture';
+  const toggle = () => {
+    // older saves could switch a painted mask off: painting switches it on again
+    if (tex.paintOnly === false) patch(tex.id, { paintOnly: undefined });
+    setPaintTexture(painting ? null : tex.id);
+  };
+  if (small)
+    return (
+      <button
+        type="button"
+        className={`${styles.paintBtn} ${styles.groupPaint}`}
+        aria-pressed={painting}
+        title={`Paint on the model where the ${what} applies (everywhere until you paint)`}
+        onClick={toggle}
+      >
+        {painting ? 'Stop' : painted ? 'Painted' : 'Paint'}
+      </button>
+    );
+  return (
+    <div className={styles.paintBox}>
+      <span>
+        {painting
+          ? `Paint on the model where the ${what} applies.`
+          : painted
+            ? `The ${what} applies only where it is painted.`
+            : `The ${what} applies everywhere until you paint where.`}
+      </span>
+      <button type="button" className={styles.paintBtn} aria-pressed={painting} onClick={toggle}>
+        {painting ? 'Stop painting' : 'Paint mask'}
+      </button>
+    </div>
+  );
+}
 
 /**
  * A group of related settings in a texture card: a small title, and a line above it that
@@ -348,21 +322,15 @@ const GROUP_BLENDS = [
   ['clipOut', 'Mask by above, inverted'],
 ] as const satisfies readonly (readonly [BlendMode, string])[];
 
-const GROUP_WHERE = [
-  ['all', 'Everywhere'],
-  ['painted', 'Painted'],
-] as const;
-
 /**
- * A group's options, packed tight: blend and where (everywhere / painted, with the paint
- * button) on one row, the mask pattern below, then the textures inside it.
+ * A group's options, packed tight: blend and the paint button on one row, the mask pattern
+ * below, then the textures inside it.
  */
 function GroupBody({ tex }: { tex: TextureLayer }) {
   const patch = useSettingsStore((s) => s.patchTexture);
-  const painting = useUiStore((s) => s.paint.textureId === tex.id && !s.paint.placeImage);
-  const setPaintTexture = useUiStore((s) => s.setPaintTexture);
-  const hasMask = useMaskStore((s) => Boolean(s.masks[tex.id]));
-  const onlyPainted = tex.paintOnly ?? hasMask;
+  const painting = useUiStore(
+    (s) => s.paint.textureId === tex.id && !s.paint.placeImage && !s.paint.shape,
+  );
   return (
     <div className={styles.groupBody}>
       <div className={styles.groupRow}>
@@ -378,28 +346,7 @@ function GroupBody({ tex }: { tex: TextureLayer }) {
             </option>
           ))}
         </select>
-        <div className={styles.groupWhere} title="Where the group applies">
-          <Segmented
-            label="Where the group applies"
-            value={onlyPainted ? 'painted' : 'all'}
-            options={GROUP_WHERE}
-            onChange={(v) => {
-              if (v === 'all' && painting) setPaintTexture(null);
-              patch(tex.id, { paintOnly: v === 'painted' });
-            }}
-          />
-        </div>
-        {onlyPainted && (
-          <button
-            type="button"
-            className={`${styles.paintBtn} ${styles.groupPaint}`}
-            aria-pressed={painting}
-            title="Paint on the model where the group applies"
-            onClick={() => setPaintTexture(painting ? null : tex.id)}
-          >
-            {painting ? 'Stop' : 'Paint'}
-          </button>
-        )}
+        <PaintMaskButton tex={tex} small />
       </div>
       {painting && <PaintTools id={tex.id} />}
       <PatternTools tex={tex} />
@@ -412,11 +359,10 @@ function GroupBody({ tex }: { tex: TextureLayer }) {
 function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
   const patch = useSettingsStore((s) => s.patchTexture);
   const remove = useSettingsStore((s) => s.removeTexture);
-  const painting = useUiStore((s) => s.paint.textureId === tex.id && !s.paint.placeImage);
+  const painting = useUiStore(
+    (s) => s.paint.textureId === tex.id && !s.paint.placeImage && !s.paint.shape,
+  );
   const setPaintTexture = useUiStore((s) => s.setPaintTexture);
-  const hasMask = useMaskStore((s) => Boolean(s.masks[tex.id]));
-  /** limited to the painted area (older saves: when something was painted) */
-  const onlyPainted = tex.paintOnly ?? hasMask;
   const clearMask = useMaskStore((s) => s.clear);
   const move = useSettingsStore((s) => s.moveTexture);
   const collapsed = useUiStore((s) => Boolean(s.collapsedTex[tex.id]));
@@ -424,7 +370,8 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
   const clipCount = useTextureClipboard((s) => s.items.length);
   const group = isGroup(tex);
   const ungroupTexture = useSettingsStore((s) => s.ungroupTexture);
-  const whereOnly = tex.type === 'blobs' || tex.type === 'flow' || tex.type === 'reduce';
+  const whereOnly =
+    tex.type === 'blobs' || tex.type === 'flow' || tex.type === 'reduce' || tex.type === 'cutout';
   const layered = tex.type !== 'twist' && !whereOnly;
   const selected = useUiStore((s) => s.selectedTex === tex.id);
   const setSelectedTex = useUiStore((s) => s.setSelectedTex);
@@ -540,7 +487,11 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
           onClick={() => {
             const ids = subtree(useSettingsStore.getState().textures, tex.id).map((l) => l.id);
             if (ids.includes(useUiStore.getState().paint.textureId ?? '')) setPaintTexture(null);
-            for (const id of ids) clearMask(id);
+            for (const id of ids) {
+              clearMask(id);
+              clearMask(shapeKey(`${id}~mask`));
+              clearMask(shapeKey(`${id}~pat`));
+            }
             remove(tex.id);
           }}
         >
@@ -550,8 +501,9 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
       {!collapsed && group && <GroupBody tex={tex} />}
       {!collapsed && !group && (
         <>
-          {/* the texture itself */}
-          {!group && (
+          {/* the texture itself (cutouts have no settings: their masks are what they do) */}
+
+          {!group && tex.type !== 'cutout' && (
             <Group title="Settings" first>
               {FIELDS[tex.type].map((f) => (
                 <Slider
@@ -617,7 +569,7 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
             </Group>
           )}
           {/* where it applies: the height range, a painted mask, a mask pattern */}
-          <Group title="Where it applies" first={group}>
+          <Group title="Where it applies" first={group || tex.type === 'cutout'}>
             {!group && (
               <RangeSlider
                 value={{ from: tex.from, solidFrom: tex.solidFrom, solid: tex.solid, to: tex.to }}
@@ -626,35 +578,7 @@ function TextureCard({ tex, drag }: { tex: TextureLayer; drag: DragApi }) {
             )}
             {tex.type !== 'twist' && (
               <>
-                <div className={styles.whereLabel}>Where</div>
-                <div className={styles.whereSeg}>
-                  <Segmented
-                    label="Where it applies"
-                    value={onlyPainted ? 'painted' : 'all'}
-                    options={WHERE_PAINT}
-                    onChange={(v) => {
-                      if (v === 'all' && painting) setPaintTexture(null);
-                      patch(tex.id, { paintOnly: v === 'painted' });
-                    }}
-                  />
-                </div>
-                {onlyPainted && (
-                  <div className={styles.paintBox}>
-                    <span>
-                      {painting
-                        ? `Paint on the model. The ${group ? 'group' : 'texture'} only appears where you paint.`
-                        : `${group ? 'The group' : 'Texture'} only appears where you paint the mask`}
-                    </span>
-                    <button
-                      type="button"
-                      className={styles.paintBtn}
-                      aria-pressed={painting}
-                      onClick={() => setPaintTexture(painting ? null : tex.id)}
-                    >
-                      {painting ? 'Stop painting' : 'Paint mask'}
-                    </button>
-                  </div>
-                )}
+                <PaintMaskButton tex={tex} />
                 {painting && <PaintTools id={tex.id} />}
                 <PatternTools tex={tex} />
               </>

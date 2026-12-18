@@ -165,15 +165,15 @@ export function blurredImage(m: Mask, pct: number | undefined): Mask {
   return out;
 }
 
-/** A mask with nothing painted (a texture limited to its painted area, before any painting). */
-export const EMPTY_MASK: Mask = { width: 1, height: 1, data: new Uint8Array(1) };
-
-/** Is a texture limited to its painted area? (older saves: when a mask was painted) */
+/**
+ * Is a texture limited to its painted area? Whenever something is painted: until then it applies
+ * everywhere (in its height range). Older saves could switch a painted mask off (paintOnly false).
+ */
 export const paintOnly = (t: { paintOnly?: boolean }, mask: Mask | null | undefined): boolean =>
-  t.paintOnly ?? Boolean(mask);
+  t.paintOnly !== false && Boolean(mask);
 
 /** The painted mask a texture is limited by: none when it applies everywhere in its range. */
 export const paintedMask = (
   t: { paintOnly?: boolean },
   mask: Mask | null | undefined,
-): Mask | null => (paintOnly(t, mask) ? (mask ?? EMPTY_MASK) : null);
+): Mask | null => (paintOnly(t, mask) ? (mask ?? null) : null);

@@ -5,7 +5,7 @@ import { useMaskStore } from '../store/maskStore';
 import { useLayoutStore } from '../store/layoutStore';
 import { parseStl } from '../core/io/stl';
 import { SAMPLES } from '../core/samples';
-import { boundsOf, guessUnits, scaleMesh, unitsAndScale, type UnitOption } from '../core/io/units';
+import { boundsOf, fitScalePct, guessUnits, scaleMesh } from '../core/io/units';
 import { activeProfile, useSettingsStore } from '../store/settingsStore';
 import { DEFAULT_PRINT, newTexture, uid, type PrintSettings } from '../domain/print';
 import { useUnitsStore } from '../store/unitsStore';
@@ -29,19 +29,20 @@ const FRESH_KEYS = [
 ] as const satisfies readonly (keyof PrintSettings)[];
 
 /**
- * The top a model starts with: open lines for an STL (its top is often not flat), closed
- * curves (as sliced) for drawn shapes and the examples. A new model (`fresh`) also gets the
- * default scale, rotation and floor settings back (the textures keep their sizes).
+ * Every model starts with the top closed (curves as sliced). A new model (`fresh`) also gets
+ * the default scale, rotation and floor settings back (the textures keep their sizes).
  */
-function startTop(source: 'stl' | 'design', fresh = true): void {
-  const topCurves = source === 'stl' ? 'open' : 'closed';
+function startTop(fresh = true): void {
   const reset: Partial<PrintSettings> = {};
   if (fresh) for (const k of FRESH_KEYS) Object.assign(reset, { [k]: DEFAULT_PRINT[k] });
-  useSettingsStore.setState((s) => ({ print: { ...s.print, ...reset, topCurves } }));
+  useSettingsStore.setState((s) => ({ print: { ...s.print, ...reset, topCurves: 'closed' } }));
 }
 
+/** Settings an imported STL starts with: Standard layers with 20 % infill. */
+const STL_START: Partial<PrintSettings> = { mode: 'normal', infillDensity: 20 };
+
 export async function loadStlFile(file: File): Promise<void> {
-  const { setModel, setError } = useModelStore.getState();
+  const { setError } = useModelStore.getState();
   try {
     const raw = parseStl(await file.arrayBuffer());
     const name = file.name.replace(/\.stl$/i, '');
@@ -49,49 +50,64 @@ export async function loadStlFile(file: File): Promise<void> {
     const b = boundsOf(raw);
     const guess = guessUnits(b, printer, printer.buildHeight);
     // not plausible in millimetres: ask which units the file uses, suggesting the likeliest
-    if (guess.ask) useUnitsStore.getState().ask({ raw, name, guess, dims: [b.x, b.y, b.z] });
-    else {
-      startTop('stl');
-      setModel(raw, name);
-    }
+    if (guess.ask)
+      useUnitsStore.getState().ask({ step: 'units', raw, name, guess, dims: [b.x, b.y, b.z] });
+    else toMillimetres(raw, name, 1);
   } catch (err) {
     setError(`Could not read STL: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
+/** Units known: too big for the printer → ask whether to scale it, otherwise load it. */
+function toMillimetres(raw: Float32Array, name: string, factor: number): void {
+  const mm = scaleMesh(raw, factor);
+  const b = boundsOf(mm);
+  const printer = activeProfile(useSettingsStore.getState(), 'printer');
+  const fitPct = fitScalePct(b, printer, printer.buildHeight);
+  if (fitPct === null) finishStl(mm, name, 100);
+  else useUnitsStore.getState().ask({ step: 'fit', raw: mm, name, dims: [b.x, b.y, b.z], fitPct });
+}
+
+function finishStl(mm: Float32Array, name: string, scalePct: number): void {
+  useUnitsStore.getState().clear();
+  startTop();
+  useSettingsStore.setState((s) => ({ print: { ...s.print, ...STL_START, scalePct } }));
+  useModelStore.getState().setModel(mm, name);
+}
+
+/** The user picked the units of a pending STL (a factor to millimetres). */
+export function confirmUnits(factor: number): void {
+  const p = useUnitsStore.getState().pending;
+  if (p?.step !== 'units') return;
+  useUnitsStore.getState().clear();
+  toMillimetres(p.raw, p.name, factor);
+}
+
+/** The user chose the Scale for a pending STL that is too big (100 = original size). */
+export function confirmScale(scalePct: number): void {
+  const p = useUnitsStore.getState().pending;
+  if (p?.step !== 'fit') return;
+  finishStl(p.raw, p.name, scalePct);
+}
+
 /** Switch to the design tool (creates a default design the first time). */
 export function newShape(): void {
   // a new design (not back to the one already drawn)
-  startTop('design', !useModelStore.getState().shape);
+  startTop(!useModelStore.getState().shape);
   useModelStore.getState().setSource('design');
   useLayoutStore.getState().showPanel('model');
-}
-
-/**
- * The user picked the units of a pending STL (an option, or a plain factor to millimetres).
- * Units go into the model; "Scale to fit" sets the Scale (on top of the nearest unit).
- */
-export function confirmUnits(pick: UnitOption | number): void {
-  const p = useUnitsStore.getState().pending;
-  if (!p) return;
-  useUnitsStore.getState().clear();
-  startTop('stl');
-  const { factor, scalePct } =
-    typeof pick === 'number' ? { factor: pick, scalePct: 100 } : unitsAndScale(pick);
-  useSettingsStore.setState((s) => ({ print: { ...s.print, scalePct } }));
-  useModelStore.getState().setModel(scaleMesh(p.raw, factor), p.name);
 }
 
 export function loadSample(key: string): void {
   const sample = SAMPLES[key];
   if (!sample) return;
   if (!sample.design) {
-    startTop('design'); // the examples are drawn shapes: closed curves
+    startTop();
     useModelStore.getState().setModel(sample.make(), sample.slug);
     return;
   }
   // a drawn shape: the textures come with it
-  startTop('design');
+  startTop();
   useModelStore.getState().setShape(sample.design.shape, sample.slug);
   const textures = sample.design.textures.map((t) => ({ ...newTexture(t.type), ...t, id: uid() }));
   useSettingsStore.setState((s) => ({
@@ -109,9 +125,8 @@ export function loadSample(key: string): void {
   useMaskStore.getState().replaceAll(masks);
 }
 
-/** Switch between the STL and the drawn shape; the top setting follows the source. */
+/** Switch between the STL and the drawn shape (the same models as before: settings stay). */
 export function switchSource(source: 'stl' | 'design'): void {
   if (useModelStore.getState().source === source) return;
-  startTop(source, false); // the same models as before: their scale and floor stay
   useModelStore.getState().setSource(source);
 }

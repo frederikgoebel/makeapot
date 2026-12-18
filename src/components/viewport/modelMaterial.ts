@@ -66,6 +66,17 @@ export function createMaskTexture(mask: Mask): DataTexture {
   return tex;
 }
 
+/** A Grid pattern's painted shape (shares its bytes: strokes only need needsUpdate). */
+export function createShapeTexture(mask: Mask): DataTexture {
+  const tex = new DataTexture(mask.data, mask.width, mask.height, RedFormat, UnsignedByteType);
+  tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
+  tex.magFilter = LinearFilter;
+  tex.minFilter = LinearFilter;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** A painted volume (paint.ts) as a 3D texture. It shares the bytes: strokes only need needsUpdate. */
 export function createVolumeTexture(mask: Mask): Data3DTexture {
   const tex = new Data3DTexture(mask.data, mask.width, mask.height, mask.depth ?? 1);

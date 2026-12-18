@@ -7,6 +7,9 @@ export interface TextureCopy {
   mask: Mask | null;
   maskImage: Mask | null;
   patternImage: Mask | null;
+  /** Grid patterns' painted shapes (mask pattern, Offset pattern) */
+  maskShape?: Mask | null;
+  patternShape?: Mask | null;
 }
 
 /** What "Copy" / "Copy stack" took: kept while the app is open, so it can be pasted into another project. */

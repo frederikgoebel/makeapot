@@ -5,7 +5,7 @@ import { decodeMask, encodeMask } from '../core/textures/paint';
 import type { Mask, TextureLayer } from '../core/types';
 import type { SavedHistory } from './history';
 import { decalToOffset, isDecal, moveDecalImages } from './legacyDecal';
-import { DEFAULT_PRINT, newTexture, type PrintSettings } from './print';
+import { DEFAULT_PRINT, migrateGridTexture, newTexture, type PrintSettings } from './print';
 import { coerceProfile, PROFILE_KINDS, type ProfileKind, type ProfileMap } from './profiles';
 
 export const PROJECT_FORMAT = 'clay-slicer-project';
@@ -50,7 +50,8 @@ export function usedKeys(p: Pick<ProjectData, 'textures'>): {
   const masks = new Set<string>();
   const images = new Set<string>();
   for (const t of p.textures) {
-    masks.add(t.id);
+    // the painted mask, and the painted shapes of Grid patterns
+    masks.add(t.id).add(`${t.id}~mask~shape`).add(`${t.id}~pat~shape`);
     images.add(`${t.id}~mask`).add(`${t.id}~pat`);
   }
   return { masks: [...masks], images: [...images] };
@@ -141,7 +142,7 @@ export function readProject(bytes: Uint8Array): ProjectData {
   const decalIds = rawTextures.filter(isDecal).map((t) => String(t.id));
   const textures = rawTextures
     .map((t) => (isDecal(t) ? decalToOffset(t) : (t as unknown as TextureLayer)))
-    .map((t) => ({ ...newTexture(t.type), ...t }));
+    .map((t) => migrateGridTexture({ ...newTexture(t.type), ...t }));
   const masks: Record<string, Mask> = {};
   for (const [name, d] of Object.entries(files)) {
     const m = /^masks\/(.+)\.bin$/.exec(name);

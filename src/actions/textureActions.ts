@@ -1,3 +1,4 @@
+import { shapeKey } from '../core/textures/grid';
 import type { Mask, TextureLayer } from '../core/types';
 import { uid } from '../domain/print';
 import { subtree, withParent } from '../core/textures/tree';
@@ -16,8 +17,17 @@ export function copyOf(id: string): TextureCopy | null {
   if (!layer) return null;
   const images = useImageStore.getState().images;
   return {
-    layer: structuredClone({ ...layer, mask: null, maskImage: null, patternImage: null }),
+    layer: structuredClone({
+      ...layer,
+      mask: null,
+      maskImage: null,
+      patternImage: null,
+      maskShape: null,
+      patternShape: null,
+    }),
     mask: cloneMask(useMaskStore.getState().masks[id]),
+    maskShape: cloneMask(useMaskStore.getState().masks[shapeKey(`${id}~mask`)]),
+    patternShape: cloneMask(useMaskStore.getState().masks[shapeKey(`${id}~pat`)]),
     maskImage: cloneMask(images[maskImageKey(id)]),
     patternImage: cloneMask(images[patternImageKey(id)]),
   };
@@ -55,6 +65,10 @@ export function insertCopies(
     const id = newId.get(c.layer.id)!;
     const m = cloneMask(c.mask);
     if (m) masks[id] = m;
+    const ms = cloneMask(c.maskShape);
+    if (ms) masks[shapeKey(`${id}~mask`)] = ms;
+    const ps = cloneMask(c.patternShape);
+    if (ps) masks[shapeKey(`${id}~pat`)] = ps;
     const mi = cloneMask(c.maskImage);
     if (mi) images[maskImageKey(id)] = mi;
     const pi = cloneMask(c.patternImage);

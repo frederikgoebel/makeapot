@@ -1,3 +1,4 @@
+import { gridValue } from './grid';
 import { blurredImage, sampleImageArea } from './mask';
 import { DEFAULT_PLACEMENT, placedUV } from './placement';
 import type { GradientStop, Mask, MaskPattern, PatternKind } from '../types';
@@ -236,7 +237,7 @@ export const PATTERN_KINDS: readonly (readonly [PatternKind, string])[] = [
   ['cells', 'Cells (pebbles)'],
   ['cracks', 'Cracks (dried clay)'],
   ['stripes', 'Stripes'],
-  ['checker', 'Checkerboard'],
+  ['grid', 'Grid of shapes'],
   ['gradient', 'Gradient (bottom to top)'],
   ['curvature', 'Curvature (corners / flat areas)'],
   ['image', 'Image'],
@@ -280,6 +281,8 @@ export interface PatternCtx {
    * are averaged over it); left out = a plain sample */
   step?: number;
   lh?: number;
+  /** the model's box (grid: how many tiles fit around); left out = the layer's radius */
+  frame?: { ext: number };
 }
 
 /** Raw 0..1 value of the pattern before coverage / softness. */
@@ -340,6 +343,11 @@ function patternField(p: MaskPattern, c: PatternCtx, image: Mask | null | undefi
       const bend = p.warp > 0 ? 0.25 * (p.warp / 100) * fbm(x, y, z, seed, 2, 0.5, 'plain') : 0;
       return Math.min(1, Math.max(0, t + bend));
     }
+    case 'squares':
+    case 'circles':
+    case 'triangles':
+      return shapeField(p.kind, c.u, c.v, p.tilesU, p.tilesV);
+    case 'grid':
     case 'curvature':
     case 'everywhere':
       return 1; // handled in patternMask
@@ -362,6 +370,37 @@ function patternField(p: MaskPattern, c: PatternCtx, image: Mask | null | undefi
       return sampleImageArea(blurredImage(image, place.blur), uv[0], uv[1], du, dv);
     }
   }
+}
+
+/** Whole numbers of tiles around and up for the shape grids (at least 1). */
+export const tileCount = (n: number): number => Math.max(1, Math.round(n || 1));
+
+/**
+ * A grid of shapes, `nu` tiles around and `nv` up the model (u, v 0..1): 1 at each tile's centre,
+ * falling to 0 two shape sizes out, so the coverage sets how big the shapes are (a full-size
+ * shape just touches its tile's edge at coverage 50 %). Triangle rows are offset by half a tile.
+ */
+export function shapeField(
+  kind: 'squares' | 'circles' | 'triangles',
+  u: number,
+  v: number,
+  nu: number,
+  nv: number,
+): number {
+  let gx = u * tileCount(nu);
+  const gy = v * tileCount(nv);
+  if (kind === 'triangles') gx += 0.5 * (Math.floor(gy) & 1);
+  const fx = gx - Math.floor(gx) - 0.5;
+  const fy = gy - Math.floor(gy) - 0.5;
+  let d: number;
+  if (kind === 'squares') d = 2 * Math.max(Math.abs(fx), Math.abs(fy));
+  else if (kind === 'circles') d = 2 * Math.hypot(fx, fy);
+  else {
+    // pointing up, its corners at the tile's bottom corners and top middle (1 on its edges)
+    const y = fy + 1 / 6;
+    d = Math.max(-3 * y, 1.5 * (2 * fx + y), 1.5 * (-2 * fx + y));
+  }
+  return Math.min(1, Math.max(0, 1 - 0.5 * d));
 }
 
 /** Most stops a gradient can have (the model view's shader has room for this many). */
@@ -412,8 +451,18 @@ export function evalStops(stops: GradientStop[], t: number): number {
 }
 
 /** Mask strength 0..1 of a pattern at a point. */
-export function patternMask(p: MaskPattern, c: PatternCtx, image?: Mask | null): number {
+export function patternMask(
+  p: MaskPattern,
+  c: PatternCtx,
+  image?: Mask | null,
+  /** a grid's painted shape */
+  shape?: Mask | null,
+): number {
   if (p.kind === 'everywhere') return 1;
+  if (p.kind === 'grid') {
+    const m = gridValue(p, c.frame?.ext ?? Math.max(1, c.rad), c.u, c.z, shape);
+    return p.invert ? 1 - m : m;
+  }
   if (p.kind === 'curvature') {
     // sharper than `scale` mm radius: curvature x radius >= 1
     const k = c.curv ?? 0;

@@ -1,3 +1,4 @@
+import { shapeKey } from '../../core/textures/grid';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Data3DTexture } from 'three';
 import { effectiveVolume, hasMask } from '../../core/textures/maskOverlay';
@@ -49,7 +50,11 @@ export function useAllMasks(
       const m = effectiveVolume(
         mesh,
         settings,
-        t,
+        {
+          ...t,
+          maskShape: masks[shapeKey(`${t.id}~mask`)],
+          patternShape: masks[shapeKey(`${t.id}~pat`)],
+        },
         masks[t.id],
         images[`${t.id}~mask`],
         images[`${t.id}~pat`],

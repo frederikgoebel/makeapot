@@ -4,7 +4,7 @@ import { blurredImage } from '../../core/textures/mask';
 import { OVERLAY_H, OVERLAY_W, patternTexture } from '../../core/textures/maskOverlay';
 import type { Mask, MaskPattern, SliceSettings } from '../../core/types';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
-import { createMaskTexture, createPictureTexture } from './modelMaterial';
+import { createMaskTexture, createPictureTexture, createShapeTexture } from './modelMaterial';
 import { createNoiseTexture, slotMode, type SlotMode } from './patternShader';
 
 export interface PatternSlot {
@@ -27,6 +27,8 @@ export function usePatternSlot(
   own: boolean,
   mesh: Float32Array,
   settings: SliceSettings,
+  /** a Grid pattern's painted shape */
+  shape?: Mask,
 ): PatternSlot {
   const mode = slotMode(pattern, Boolean(image), own);
 
@@ -49,9 +51,16 @@ export function usePatternSlot(
 
   const blur = pattern?.place?.blur ?? 0;
   const picImage = mode === 3 ? image : undefined;
+  // a grid's painted shape goes where a picture would (strokes change its bytes: needsUpdate)
+  const gridShape = mode === 5 && pattern?.gridShape === 'painted' ? shape : undefined;
   const pic = useMemo(
-    () => (picImage ? createPictureTexture(blurredImage(picImage, blur)) : null),
-    [picImage, blur],
+    () =>
+      picImage
+        ? createPictureTexture(blurredImage(picImage, blur))
+        : gridShape
+          ? createShapeTexture(gridShape)
+          : null,
+    [picImage, blur, gridShape],
   );
   useEffect(() => () => pic?.dispose(), [pic]);
 

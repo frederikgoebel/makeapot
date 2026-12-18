@@ -41,71 +41,95 @@ export function PrintPanel() {
           hint="Distance between the points of the printed path. Smaller = smoother curves, sharper texture detail and corners, but a larger G-code file. Textures and curvature masks are sampled at these points."
           onChange={(segLen) => setPrint({ segLen })}
         />
+        <Toggle
+          label={F.gapHop.label}
+          title="Across a Cutouts texture's holes the nozzle keeps following the wall without clay (pulling the clay back first if retraction is set). On: it does so raised by the Z hop."
+          checked={print.gapHop}
+          onChange={(gapHop) => setPrint({ gapHop })}
+        />
       </Section>
       {print.mode === 'normal' && (
-        <Section title="Walls and infill" defaultOpen>
-          <Slider
-            label={F.wallCount.label}
-            value={print.wallCount}
-            min={0}
-            max={5}
-            step={1}
-            hint="Concentric wall loops around every outline. The outer one carries the textures. 0 = no walls, only infill (textures then have nothing to act on; needs infill above 0). Loops that would collapse (thin walls) are left out."
-            onChange={(wallCount) => setPrint({ wallCount })}
-          />
-          <Slider
-            label={F.infillDensity.label}
-            value={print.infillDensity}
-            min={0}
-            max={100}
-            step={1}
-            unit={F.infillDensity.unit}
-            hint="Lines inside the walls, as a share of the area (0 = hollow). Not used together with open top curves."
-            onChange={(infillDensity) => setPrint({ infillDensity })}
-          />
-          {print.infillDensity > 0 && (
-            <>
-              <SelectField
-                label={F.infillPattern.label}
-                value={print.infillPattern}
-                options={INFILL_PATTERNS}
-                onChange={(infillPattern) => setPrint({ infillPattern })}
-              />
-              <Slider
-                label={F.infillAngle.label}
-                value={print.infillAngle}
-                min={0}
-                max={179}
-                step={1}
-                unit={F.infillAngle.unit}
-                hint="Direction of the infill lines, in degrees. Lines and grid turn by 90° every layer from this start."
-                onChange={(infillAngle) => setPrint({ infillAngle })}
-              />
-            </>
-          )}
-          <Slider
-            label={F.seamBlend.label}
-            value={print.seamBlend}
-            min={0}
-            max={60}
-            step={1}
-            unit={F.seamBlend.unit}
-            hint="After each closed loop the nozzle goes over the start of the loop again for this distance without pushing clay, rising as it goes, so the end blends into the start. The clay is pulled back (retraction) only after that, when the nozzle is up, so it does not tear the bead. 0 = off."
-            onChange={(seamBlend) => setPrint({ seamBlend })}
-          />
-          {print.seamBlend > 0 && (
+        <>
+          <Section title="Walls" defaultOpen>
             <Slider
-              label={F.seamBlendLift.label}
-              value={print.seamBlendLift}
+              label={F.wallCount.label}
+              value={print.wallCount}
               min={0}
-              max={10}
-              step={0.1}
-              unit={F.seamBlendLift.unit}
-              hint="How far the nozzle rises over the seam blend (evenly, from the layer up)."
-              onChange={(seamBlendLift) => setPrint({ seamBlendLift })}
+              max={5}
+              step={1}
+              hint="Concentric wall loops around every outline. The outer one carries the textures. 0 = no walls, only infill (textures then have nothing to act on; needs infill above 0). Loops that would collapse (thin walls) are left out."
+              onChange={(wallCount) => setPrint({ wallCount })}
             />
-          )}
-        </Section>
+            <Slider
+              label={F.seamBlend.label}
+              value={print.seamBlend}
+              min={0}
+              max={60}
+              step={1}
+              unit={F.seamBlend.unit}
+              hint="After each closed loop the nozzle goes over the start of the loop again for this distance without pushing clay, rising as it goes, so the end blends into the start. The clay is pulled back (retraction) only after that, when the nozzle is up, so it does not tear the bead. 0 = off."
+              onChange={(seamBlend) => setPrint({ seamBlend })}
+            />
+            {print.seamBlend > 0 && (
+              <Slider
+                label={F.seamBlendLift.label}
+                value={print.seamBlendLift}
+                min={0}
+                max={10}
+                step={0.1}
+                unit={F.seamBlendLift.unit}
+                hint="How far the nozzle rises over the seam blend (evenly, from the layer up)."
+                onChange={(seamBlendLift) => setPrint({ seamBlendLift })}
+              />
+            )}
+          </Section>
+          <Section title="Infill" defaultOpen>
+            <Slider
+              label={F.infillDensity.label}
+              value={print.infillDensity}
+              min={0}
+              max={100}
+              step={1}
+              unit={F.infillDensity.unit}
+              hint="Lines inside the walls, as a share of the area (0 = hollow). Left out on layers where the wall is open (open top curves)."
+              onChange={(infillDensity) => setPrint({ infillDensity })}
+            />
+            {print.infillDensity > 0 && (
+              <>
+                <SelectField
+                  label={F.infillPattern.label}
+                  value={print.infillPattern}
+                  options={INFILL_PATTERNS}
+                  onChange={(infillPattern) => setPrint({ infillPattern })}
+                />
+                {print.infillPattern !== 'zigzag' && (
+                  <Slider
+                    label={F.infillAngle.label}
+                    value={print.infillAngle}
+                    min={0}
+                    max={179}
+                    step={1}
+                    unit={F.infillAngle.unit}
+                    hint="Direction of the infill lines, in degrees. Lines and grid turn by 90° every layer from this start."
+                    onChange={(infillAngle) => setPrint({ infillAngle })}
+                  />
+                )}
+                {print.infillPattern === 'zigzag' && (
+                  <Slider
+                    label={F.infillZigzagWidth.label}
+                    value={print.infillZigzagWidth}
+                    min={2}
+                    max={60}
+                    step={0.5}
+                    unit={F.infillZigzagWidth.unit}
+                    hint="Zigzag infill: a second wall this far inside the walls, and one continuous zigzag between the walls and it, all the way round without stopping. The density sets how close the zigzag's points are. Inside the second wall stays hollow. Layers with a solid top area, or too thin for the second wall, get lines."
+                    onChange={(infillZigzagWidth) => setPrint({ infillZigzagWidth })}
+                  />
+                )}
+              </>
+            )}
+          </Section>
+        </>
       )}
       <Section title="Floor">
         <Slider

@@ -4,6 +4,7 @@ import {
   FEATURE_INFILL,
   FEATURE_TOP,
   FEATURE_WALL,
+  isMove,
   type ToolpathResult,
 } from '../../core/types';
 import type { ColorMode } from '../../store/uiStore';
@@ -68,6 +69,7 @@ export function pointColors(
   let tMin = Infinity;
   let tMax = -Infinity;
   for (let i = 1; i < n; i++) {
+    if (isMove(res.feature[i])) continue; // moves are grey and don't set the scale
     tMin = Math.min(tMin, res.thick[i]);
     tMax = Math.max(tMax, res.thick[i]);
     sMin = Math.min(sMin, res.speed[i]);
@@ -79,6 +81,13 @@ export function pointColors(
   const zMax = res.stats.heightMm || 1;
 
   for (let i = 0; i < n; i++) {
+    // moves without clay (travel, seam blend, across cutouts): the travel colour in every mode
+    if (isMove(res.feature[i])) {
+      out[3 * i] = TRAVEL.r;
+      out[3 * i + 1] = TRAVEL.g;
+      out[3 * i + 2] = TRAVEL.b;
+      continue;
+    }
     switch (mode) {
       case 'height': {
         tmp.lerpColors(HEIGHT_LOW, HEIGHT_HIGH, res.xyz[3 * i + 2] / zMax);
@@ -130,10 +139,12 @@ const FLOOR_ID = FEATURE_FLOOR;
 const WALL_ID = FEATURE_WALL;
 const TOP_ID = FEATURE_TOP;
 
-const range = (a: ArrayLike<number>, n: number) => {
+/** Range of a value over the printed points (moves without clay are left out). */
+const range = (res: ToolpathResult, a: ArrayLike<number>) => {
   let lo = Infinity;
   let hi = -Infinity;
-  for (let i = 1; i < n; i++) {
+  for (let i = 1; i < res.count; i++) {
+    if (isMove(res.feature[i])) continue;
     lo = Math.min(lo, a[i]);
     hi = Math.max(hi, a[i]);
   }
@@ -141,21 +152,11 @@ const range = (a: ArrayLike<number>, n: number) => {
 };
 
 /** Layer thickness range (mm) of the printed path. */
-export const thicknessRange = (res: ToolpathResult) => range(res.thick, res.count);
+export const thicknessRange = (res: ToolpathResult) => range(res, res.thick);
 
-/**
- * Colour modes worth offering for this path: speed, bead width and layer height are left out
- * while they are the same everywhere (the whole path would be one colour).
- */
-export function colorModesFor(res: ToolpathResult): ColorMode[] {
-  const modes: ColorMode[] = ['height', 'feature', 'overhang'];
-  const [s0, s1] = range(res.speed, res.count);
-  if (s1 - s0 > 0.5) modes.push('speed');
-  const [w0, w1] = range(res.width, res.count);
-  if (w1 - w0 > 0.05) modes.push('width');
-  const [t0, t1] = thicknessRange(res);
-  if (t1 - t0 > 0.02) modes.push('thickness');
-  return modes;
+/** Colour modes for the layer view: always all of them, so the buttons don't come and go. */
+export function colorModesFor(_res: ToolpathResult): ColorMode[] {
+  return ['height', 'feature', 'overhang', 'speed', 'width', 'thickness'];
 }
 
 /** What the current colour mode means, for the legend under the view options. */
@@ -164,6 +165,23 @@ export type Legend =
   | { kind: 'swatches'; items: { color: string; label: string }[] };
 
 const hex = (col: Color) => `#${col.getHexString()}`;
+
+/** A gradient from the lowest to the highest value, or one swatch when it is the same everywhere. */
+function scaleLegend(
+  a: number,
+  b: number,
+  from: Color,
+  to: Color,
+  label: (v: number) => string,
+): Legend {
+  if (b - a < 1e-6) {
+    return {
+      kind: 'swatches',
+      items: [{ color: hex(from.clone().lerp(to, 0.5)), label: `${label(a)} everywhere` }],
+    };
+  }
+  return { kind: 'gradient', from: hex(from), to: hex(to), lo: label(a), hi: label(b) };
+}
 
 export function legendFor(
   res: ToolpathResult,
@@ -227,34 +245,16 @@ export function legendFor(
         ],
       };
     case 'speed': {
-      const [a, b] = range(res.speed, res.count);
-      return {
-        kind: 'gradient',
-        from: hex(SPEED_SLOW),
-        to: hex(SPEED_FAST),
-        lo: `${fmt(a)} mm/s`,
-        hi: `${fmt(b)} mm/s`,
-      };
+      const [a, b] = range(res, res.speed);
+      return scaleLegend(a, b, SPEED_SLOW, SPEED_FAST, (v) => `${fmt(v, 0)} mm/s`);
     }
     case 'width': {
-      const [a, b] = range(res.width, res.count);
-      return {
-        kind: 'gradient',
-        from: hex(WIDTH_THIN),
-        to: hex(WIDTH_WIDE),
-        lo: `${fmt(a, 1)} mm`,
-        hi: `${fmt(b, 1)} mm`,
-      };
+      const [a, b] = range(res, res.width);
+      return scaleLegend(a, b, WIDTH_THIN, WIDTH_WIDE, (v) => `${fmt(v, 1)} mm`);
     }
     case 'thickness': {
       const [a, b] = thicknessRange(res);
-      return {
-        kind: 'gradient',
-        from: hex(THICK_THIN),
-        to: hex(THICK_THICK),
-        lo: `${fmt(a, 2)} mm`,
-        hi: `${fmt(b, 2)} mm`,
-      };
+      return scaleLegend(a, b, THICK_THIN, THICK_THICK, (v) => `${fmt(v, 2)} mm`);
     }
   }
 }

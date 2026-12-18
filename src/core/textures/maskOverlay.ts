@@ -3,7 +3,7 @@ import { meshHeight } from '../geometry/mesh';
 import { buildRings, type RingSet } from '../toolpath/rings';
 import type { Mask, MaskPattern, SliceSettings, TextureLayer } from '../types';
 import { angleU, paintedMask, paintOnly } from './mask';
-import { paintAt, shellFor } from './paint';
+import { paintAt, paintFrame, shellFor } from './paint';
 
 /** Resolution of the masks drawn on the model (finer than the painted masks: sharper edges). */
 export const OVERLAY_W = 512;
@@ -190,13 +190,19 @@ export function patternTexture(
   s: SliceSettings,
   pattern: MaskPattern,
   image: Mask | null | undefined,
+  /** a grid's painted shape */
+  shape?: Mask | null,
 ): Uint8Array {
   const curved = pattern.kind === 'curvature';
   const step = curved ? Math.max(0.5, s.segLen) : 2;
-  const key = [mesh, image, step];
+  // a painted shape changes in place: its bytes' sum tells a new stroke
+  const key = [mesh, image, step, shape, shape ? sumOf(shape.data) : 0];
   const hit = patCache.get(pattern);
   if (hit && hit.key.every((k, i) => k === key[i])) return hit.data;
-  const data = rasterize(mesh, s, step, curved, (c) => patternMask(pattern, c, image));
+  const frame = paintFrame(mesh);
+  const data = rasterize(mesh, s, step, curved, (c) =>
+    patternMask(pattern, { ...c, frame }, image, shape),
+  );
   patCache.set(pattern, { key, data });
   return data;
 }
@@ -224,7 +230,7 @@ export function effectiveVolume(
 ): Uint8Array {
   const shell = shellFor(mesh);
   const { dims, frame, list } = shell;
-  const pat = t.maskPattern ? patternTexture(mesh, s, t.maskPattern, maskImage) : null;
+  const pat = t.maskPattern ? patternTexture(mesh, s, t.maskPattern, maskImage, t.maskShape) : null;
   // a mask that is not used (applies everywhere in its range) does not count
   painted = paintedMask(t, painted) ?? undefined;
   const own = ownPattern(t);
@@ -233,7 +239,7 @@ export function effectiveVolume(
     ? null
     : own.kind === 'image' && !patternImage
       ? new Uint8Array(MASK_W * MASK_H)
-      : patternTexture(mesh, s, own, patternImage);
+      : patternTexture(mesh, s, own, patternImage, t.patternShape);
   const same =
     painted && painted.width === dims.nx && painted.height === dims.ny && painted.depth === dims.nz;
   const out = new Uint8Array(dims.nx * dims.ny * dims.nz);
@@ -289,4 +295,10 @@ export function centreTable(mesh: Float32Array, s: SliceSettings): Float32Array 
     out[4 * jj + 1] = a.cy + (b.cy - a.cy) * w;
   }
   return out;
+}
+
+function sumOf(d: Uint8Array): number {
+  let s = 0;
+  for (let i = 0; i < d.length; i++) s += d[i];
+  return s;
 }

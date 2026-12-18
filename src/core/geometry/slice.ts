@@ -26,6 +26,7 @@ export function sliceLayers(pos: Float32Array, h: number, nLayers: number): Floa
 /**
  * Like `sliceLayers`, and marks the segments cut from triangles that face up within the given
  * cosine of vertical (`capCos` > 1 marks nothing). That is how a slanted or curved top is found.
+ * A loop marked all the way round is left unmarked: there the model closes over (a dome).
  */
 export function sliceLayersFlagged(
   pos: Float32Array,
@@ -147,8 +148,15 @@ function sliceOne(pos: Float32Array, tris: number[], z: number, capCos: number):
       if (nxt === undefined || used[nxt]) break;
       cur = nxt;
     }
-    if (closed && loop.length >= 6)
-      loops.push({ xy: Float64Array.from(loop), cap: Uint8Array.from(flags) });
+    if (closed && loop.length >= 6) {
+      // a loop that lies on the top surface all the way round is no open top edge: it is the
+      // model closing over (a dome, the top of a sphere), so it is printed as a whole loop
+      const allTop = flags.every((f) => f === 1);
+      loops.push({
+        xy: Float64Array.from(loop),
+        cap: allTop ? new Uint8Array(flags.length) : Uint8Array.from(flags),
+      });
+    }
   }
   return loops;
 }

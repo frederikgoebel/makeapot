@@ -11,12 +11,14 @@ export const PRINT_FIELDS: Record<keyof PrintSettings, PrintFieldLabel> = {
   mode: { label: 'Mode' },
   seamAngle: { label: 'Start angle', unit: '°' },
   topFinish: { label: 'Flat finishing ring at the top' },
+  gapHop: { label: 'Hop over cutouts' },
   topCurves: { label: 'Non-planar top' },
   topAngle: { label: 'Top surface tilt', unit: '°' },
   wallCount: { label: 'Wall loops' },
   infillDensity: { label: 'Infill', unit: '%' },
   infillPattern: { label: 'Infill pattern' },
   infillAngle: { label: 'Infill angle', unit: '°' },
+  infillZigzagWidth: { label: 'Zigzag width', unit: 'mm' },
   topLayers: { label: 'Solid top layers' },
   topPattern: { label: 'Top pattern' },
   topLineAngle: { label: 'Top line angle', unit: '°' },
@@ -64,6 +66,7 @@ export const INFILL_PATTERNS: readonly (readonly [InfillPattern, string])[] = [
   ['grid', 'Grid'],
   ['triangles', 'Triangles'],
   ['gyroid', 'Gyroid (waves, shifts each layer)'],
+  ['zigzag', 'Zigzag to a second wall'],
 ];
 
 export const FLOOR_PATTERNS: readonly (readonly [FloorPattern, string])[] = [

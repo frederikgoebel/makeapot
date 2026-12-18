@@ -1,3 +1,4 @@
+import { shapeKey } from '../core/textures/grid';
 import { bundleProjects, splitProjects } from '../domain/bundle';
 import { paintedMask } from '../core/textures/mask';
 import { readProject, writeProject, type ProjectData } from '../domain/project';
@@ -83,6 +84,8 @@ export function renderProjectIcon(p: ProjectData): ProjectIcon | undefined {
     const textures = p.textures.map((t) => ({
       ...t,
       mask: paintedMask(t, p.masks[t.id]),
+      maskShape: p.masks[shapeKey(`${t.id}~mask`)] ?? null,
+      patternShape: p.masks[shapeKey(`${t.id}~pat`)] ?? null,
       maskImage: p.images[`${t.id}~mask`] ?? null,
       patternImage: p.images[`${t.id}~pat`] ?? null,
     }));
@@ -530,6 +533,8 @@ export async function slicePreviewProject(
   const textures = p.textures.map((t) => ({
     ...t,
     mask: paintedMask(t, p.masks[t.id]),
+    maskShape: p.masks[shapeKey(`${t.id}~mask`)] ?? null,
+    patternShape: p.masks[shapeKey(`${t.id}~pat`)] ?? null,
     maskImage: p.images[`${t.id}~mask`] ?? null,
     patternImage: p.images[`${t.id}~pat`] ?? null,
   }));

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { confirmUnits, loadSample, switchSource } from '../src/actions/modelActions';
+import { confirmScale, confirmUnits, loadSample, switchSource } from '../src/actions/modelActions';
 import { lathe, SAMPLES } from '../src/core/samples';
 import { DEFAULT_PRINT } from '../src/domain/print';
 import { useModelStore } from '../src/store/modelStore';
@@ -25,7 +25,7 @@ describe('a new model', () => {
   it('starts from the default scale and floor, other settings stay', () => {
     const raw = lathe(() => 30, 60, 10, 48);
     useUnitsStore.setState({
-      pending: { raw, name: 'x', guess: null as never, dims: [60, 60, 60] },
+      pending: { step: 'units', raw, name: 'x', guess: null as never, dims: [60, 60, 60] },
     });
     confirmUnits(1);
     const p = useSettingsStore.getState().print;
@@ -52,18 +52,55 @@ describe('a new model', () => {
   });
 });
 
-describe('scale to fit on import', () => {
-  it('sets the Scale (on top of the nearest unit) instead of scaling the model itself', () => {
-    const raw = lathe(() => 0.3, 0.2, 10, 48); // metres: 600 x 600 x 200 mm
+describe('an imported STL', () => {
+  const pend = (raw: Float32Array, dims: [number, number, number]) =>
     useUnitsStore.setState({
-      pending: { raw, name: 'big', guess: null as never, dims: [0.6, 0.6, 0.2] },
+      pending: { step: 'units', raw, name: 'm', guess: null as never, dims },
     });
-    confirmUnits({ id: 'fit', label: 'Scale to fit the printer', factor: 576 });
-    expect(useSettingsStore.getState().print.scalePct).toBeCloseTo(57.6);
-    // the model is in mm (metres x 1000), not prescaled to fit
-    const mesh = useModelStore.getState().raw!;
+  const maxX = (mesh: Float32Array) => {
     let max = 0;
     for (let i = 0; i < mesh.length; i += 3) max = Math.max(max, mesh[i]);
-    expect(max).toBeCloseTo(300, 0);
+    return max;
+  };
+
+  it('starts in Standard layers with 20 % infill and the top closed', () => {
+    useSettingsStore.setState((s) => ({
+      print: { ...s.print, mode: 'spiral', infillDensity: 0, topCurves: 'open' },
+    }));
+    pend(
+      lathe(() => 30, 60, 10, 48),
+      [60, 60, 60],
+    );
+    confirmUnits(1);
+    const p = useSettingsStore.getState().print;
+    expect([p.mode, p.infillDensity, p.topCurves]).toEqual(['normal', 20, 'closed']);
+  });
+
+  it('too big after the units: asks to scale it, as the Scale setting', () => {
+    pend(
+      lathe(() => 0.3, 0.2, 10, 48),
+      [0.6, 0.6, 0.2],
+    ); // metres: 600 x 600 x 200 mm
+    confirmUnits(1000);
+    const p = useUnitsStore.getState().pending;
+    expect(p?.step).toBe('fit');
+    expect(useModelStore.getState().raw === p?.raw).toBe(false);
+    // the model is in mm (metres x 1000), not prescaled to fit
+    expect(maxX(p!.raw)).toBeCloseTo(300, 0);
+    if (p?.step === 'fit') expect(p.fitPct).toBeLessThan(100);
+    confirmScale(55);
+    expect(useUnitsStore.getState().pending).toBeNull();
+    expect(useSettingsStore.getState().print.scalePct).toBe(55);
+    expect(maxX(useModelStore.getState().raw!)).toBeCloseTo(300, 0);
+  });
+
+  it('"Original size" keeps it at 100 %', () => {
+    pend(
+      lathe(() => 0.3, 0.2, 10, 48),
+      [0.6, 0.6, 0.2],
+    );
+    confirmUnits(1000);
+    confirmScale(100);
+    expect(useSettingsStore.getState().print.scalePct).toBe(100);
   });
 });

@@ -9,7 +9,10 @@ export class SegmentGrid {
     polylines: Poly[],
     private readonly cell = 4,
   ) {
-    for (const pl of polylines) for (let i = 0; i + 1 < pl.length; i++) this.add(pl[i], pl[i + 1]);
+    for (const pl of polylines) {
+      if (pl.length === 1) this.add(pl[0], pl[0]); // a lone point still counts
+      for (let i = 0; i + 1 < pl.length; i++) this.add(pl[i], pl[i + 1]);
+    }
   }
 
   private key(i: number, j: number): number {
@@ -84,10 +87,15 @@ export function overhangAngle(
   nx: number,
   ny: number,
   layerHeight: number,
+  /** stretches of the wall below that were cut out (no clay) */
+  cut?: SegmentGrid | null,
 ): number {
   if (!below) return 0;
   // a step of this many layer heights is about 83 degrees: anything farther is another part
   const q = below.nearest(x, y, 8 * layerHeight);
+  // over a cutout (closer to it than to any printed bead): nothing carries this bead
+  const g = cut?.nearest(x, y, 8 * layerHeight);
+  if (g && (!q || Math.hypot(g[0] - x, g[1] - y) < Math.hypot(q[0] - x, q[1] - y))) return 90;
   if (!q) return 0;
   const out = (x - q[0]) * nx + (y - q[1]) * ny;
   return Math.max(0, (Math.atan2(out, layerHeight) * 180) / Math.PI);

@@ -5,7 +5,14 @@ import { scaleTextureLengths } from '../core/textures/scaleTextures';
 import { beadArea, mm3SToCm3Min } from '../core/toolpath/bead';
 import { persist } from 'zustand/middleware';
 import type { TextureLayer, TextureType } from '../core/types';
-import { cleanPrint, DEFAULT_PRINT, newTexture, uid, type PrintSettings } from '../domain/print';
+import {
+  cleanPrint,
+  DEFAULT_PRINT,
+  migrateGridTexture,
+  newTexture,
+  uid,
+  type PrintSettings,
+} from '../domain/print';
 import {
   BUILTIN_PROFILES,
   DEFAULT_SELECTION,
@@ -299,7 +306,7 @@ export const useSettingsStore = create<SettingsState>()(
           // old Decal textures become Offset textures with an image pattern
           textures: (p.textures ?? [])
             .map((t) => (isDecal(t) ? decalToOffset(t as unknown as Record<string, unknown>) : t))
-            .map((t) => ({ ...newTexture(t.type), ...t })),
+            .map((t) => migrateGridTexture({ ...newTexture(t.type), ...t })),
         };
       },
     },

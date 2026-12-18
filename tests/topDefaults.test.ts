@@ -18,21 +18,22 @@ describe('top curves follow the kind of model', () => {
     }
   });
 
-  it('closes them for a new drawn shape and opens them for an STL', () => {
+  it('closes them for a new drawn shape and an STL too, switching keeps the choice', () => {
     setTop('open');
     newShape();
     expect(top()).toBe('closed');
+    setTop('open');
     useUnitsStore.getState().ask({
+      step: 'units',
       raw: lathe(() => 20, 40),
       name: 'cup',
       guess: { guess: { factor: 1 } } as never,
       dims: [40, 40, 40],
     });
     confirmUnits(1);
-    expect(top()).toBe('open');
-    switchSource('design');
     expect(top()).toBe('closed');
-    switchSource('stl');
+    setTop('open');
+    switchSource('design');
     expect(top()).toBe('open');
   });
 });

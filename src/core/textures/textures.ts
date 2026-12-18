@@ -113,7 +113,7 @@ function maskValue(l: TextureLayer, c: TexCtx): number {
     : c.frame
       ? paintAt(l.mask, c.frame, c.px ?? 0, c.py ?? 0, c.pz ?? 0)
       : sampleMask(l.mask, c.u, c.v);
-  if (m > 0 && l.maskPattern) m *= patternMask(l.maskPattern, c, l.maskImage);
+  if (m > 0 && l.maskPattern) m *= patternMask(l.maskPattern, c, l.maskImage, l.maskShape);
   memo.set(l, m);
   return m;
 }
@@ -287,6 +287,7 @@ const isOffset = (l: TextureLayer) =>
   l.type !== 'blobs' &&
   l.type !== 'flow' &&
   l.type !== 'reduce' &&
+  l.type !== 'cutout' &&
   !isGroup(l);
 
 /** True when an enabled "Reduce overhangs" layer is in the stack (the wall then goes ring by ring). */
@@ -486,8 +487,10 @@ export function offsetTerms(
           curv: c.curv,
           step: c.step,
           lh: c.lh,
+          frame: c.frame,
         },
         l.patternImage,
+        l.patternShape,
       );
       break;
     }
@@ -514,7 +517,7 @@ function layerStrength(nodes: TexNode[], i: number, c: TexCtx): number {
       st *= best;
     }
   } else if (l.type === 'twist') st = heightMask(l, c.z, c.H);
-  else if (l.type === 'blobs' || l.type === 'flow' || l.type === 'reduce') {
+  else if (l.type === 'blobs' || l.type === 'flow' || l.type === 'reduce' || l.type === 'cutout') {
     st = heightMask(l, c.z, c.H);
     if (st > 0) st *= maskValue(l, c);
   } else {
@@ -667,3 +670,36 @@ export function flowFactor(layers: TextureLayer[], c: TexCtx): number {
 /** True when any enabled layer changes the extrusion rate. */
 export const hasFlow = (layers: TextureLayer[]): boolean =>
   activeLayers(layers).some((l) => l.type === 'flow' && l.amplitude !== 0);
+
+/** Cut out where a cutout's masks (with its height range and the groups around it) reach this. */
+const CUT_AT = 0.5;
+
+/**
+ * Is this point of the wall cut out? Where any switched on cutout applies (its height range,
+ * painted mask and mask pattern, and those of the groups it is in) at half strength or more.
+ */
+export function isCut(layers: TextureLayer[], c: TexCtx): boolean {
+  const walk = (nodes: TexNode[], mult: number): boolean => {
+    for (let i = 0; i < nodes.length; i++) {
+      const { l, kids } = nodes[i];
+      if (!l.enabled) continue;
+      if (kids) {
+        let m = maskValue(l, c);
+        if (m > 0) m *= clipWeight(nodes, i, c);
+        if (m * mult >= CUT_AT && walk(kids, mult * m)) return true;
+        continue;
+      }
+      if (l.type !== 'cutout') continue;
+      let m = heightMask(l, c.z, c.H) * mult;
+      if (m < CUT_AT) continue;
+      m *= maskValue(l, c);
+      if (m >= CUT_AT) m *= clipWeight(nodes, i, c);
+      if (m >= CUT_AT) return true;
+    }
+    return false;
+  };
+  return walk(textureTree(layers), 1);
+}
+
+export const hasCutout = (layers: TextureLayer[]): boolean =>
+  activeLayers(layers).some((l) => l.type === 'cutout');

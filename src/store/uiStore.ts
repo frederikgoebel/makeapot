@@ -15,6 +15,8 @@ interface PaintState {
   opacity: number;
   /** clicking places the texture's picture (its image pattern) instead of painting */
   placeImage: boolean;
+  /** painting a Grid pattern's shape instead of the mask: the pattern's picture key (`<id>~mask`, `<id>~pat`) */
+  shape: string | null;
 }
 
 interface UiState {
@@ -66,7 +68,7 @@ interface UiState {
   setTexCollapsed: (id: string, collapsed: boolean) => void;
   /** Start/stop painting a texture. Painting needs the model visible. */
   /** brush on for a texture (or off with null); `placeImage` places its picture instead */
-  setPaintTexture: (id: string | null, placeImage?: boolean) => void;
+  setPaintTexture: (id: string | null, placeImage?: boolean, shape?: string | null) => void;
   patchPaint: (patch: Partial<Omit<PaintState, 'textureId'>>) => void;
 }
 
@@ -104,6 +106,7 @@ export const useUiStore = create<UiState>()((set) => ({
     hardness: 55,
     opacity: 100,
     placeImage: false,
+    shape: null,
   },
   collapsedTex: {},
   symX: false,
@@ -121,9 +124,14 @@ export const useUiStore = create<UiState>()((set) => ({
   setShowHandles: (showHandles) => set({ showHandles }),
   setTexCollapsed: (id, collapsed) =>
     set((s) => ({ collapsedTex: { ...s.collapsedTex, [id]: collapsed } })),
-  setPaintTexture: (textureId, placeImage = false) =>
+  setPaintTexture: (textureId, placeImage = false, shape = null) =>
     set((s) => ({
-      paint: { ...s.paint, textureId, placeImage: textureId !== null && placeImage },
+      paint: {
+        ...s.paint,
+        textureId,
+        placeImage: textureId !== null && placeImage,
+        shape: textureId !== null ? shape : null,
+      },
     })),
   patchPaint: (patch) => set((s) => ({ paint: { ...s.paint, ...patch } })),
 }));

@@ -1,3 +1,4 @@
+import { createShape, gridParams, shapeKey } from '../../core/textures/grid';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { BufferAttribute, BufferGeometry, Color, Mesh, Vector3 } from 'three';
@@ -8,6 +9,7 @@ import {
   isVolume,
   paintFrame,
   PaintStroke,
+  ShapeStroke,
   shellFor,
   toSurfacePaint,
   type Shell,
@@ -54,6 +56,13 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
   const showModel = useEffectiveView() === 'model';
   const paint = useUiStore((s) => s.paint);
   const mask = useMaskStore((s) => (paint.textureId ? s.masks[paint.textureId] : undefined));
+  /** a Grid pattern's painted shapes (mask pattern, Offset pattern) */
+  const maskShape = useMaskStore((s) =>
+    paint.textureId ? s.masks[shapeKey(`${paint.textureId}~mask`)] : undefined,
+  );
+  const ownShape = useMaskStore((s) =>
+    paint.textureId ? s.masks[shapeKey(`${paint.textureId}~pat`)] : undefined,
+  );
 
   const paintTex = useSettingsStore((s) => s.textures.find((t) => t.id === paint.textureId));
   const subject = paintTex;
@@ -63,7 +72,7 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
   /** the mask is shown while it is painted and while its image is placed */
   const showMask = painting || placing;
   const interacting = paint.textureId !== null;
-  const stroke = useRef<PaintStroke | null>(null);
+  const stroke = useRef<PaintStroke | ShapeStroke | null>(null);
   const lastCommit = useRef(0);
   const height = useMemo(() => meshHeight(mesh), [mesh]);
   const clayColor = useActiveProfile('clay').color;
@@ -119,8 +128,8 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
   const maskImage = useImageStore((s) =>
     paint.textureId ? s.images[`${paint.textureId}~mask`] : undefined,
   );
-  const maskSlot = usePatternSlot(maskPat, maskImage, false, mesh, settings);
-  const ownSlot = usePatternSlot(ownPat, ownImage, true, mesh, settings);
+  const maskSlot = usePatternSlot(maskPat, maskImage, false, mesh, settings, maskShape);
+  const ownSlot = usePatternSlot(ownPat, ownImage, true, mesh, settings, ownShape);
   const anyPattern = maskSlot.mode !== 0 || ownSlot.mode !== 0;
   // pictures and patterns are placed around each layer's centre, like the slicer does
   const centreTexture = useMemo(
@@ -132,8 +141,9 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
   useEffect(() => () => centreTexture?.dispose(), [centreTexture]);
   useEffect(() => {
     const [s0, s1] = uniforms.slots;
-    setSlot(s0, centreTexture ? maskSlot.mode : 0, maskSlot.pattern, maskSlot, fullMask);
-    setSlot(s1, centreTexture ? ownSlot.mode : 0, ownSlot.pattern, ownSlot, fullMask);
+    const ext = paintFrame(mesh).ext;
+    setSlot(s0, centreTexture ? maskSlot.mode : 0, maskSlot.pattern, maskSlot, fullMask, ext);
+    setSlot(s1, centreTexture ? ownSlot.mode : 0, ownSlot.pattern, ownSlot, fullMask, ext);
     if (centreTexture) uniforms.uCentre.value = centreTexture;
     invalidate();
   });
@@ -184,8 +194,30 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
     const { textureId, erase, radius, hardness, opacity } = useUiStore.getState().paint;
     if (!textureId) return;
     if (placing) return; // placing is handled by the pointer events below
-    const sh = shellOf();
     const store = useMaskStore.getState();
+    const brush = { radius, hardness: hardness / 100, opacity: opacity / 100, erase };
+    // a Grid pattern's shape: painted in one tile, shown in all
+    const shapeOf = useUiStore.getState().paint.shape;
+    const owner = useSettingsStore.getState().textures.find((t) => t.id === textureId);
+    const pattern = shapeOf?.endsWith('~pat') ? owner?.pattern : owner?.maskPattern;
+    if (shapeOf && pattern) {
+      const key = shapeKey(shapeOf);
+      let tile = store.masks[key];
+      if (!tile) store.put(key, (tile = createShape()));
+      if (!(stroke.current instanceof ShapeStroke))
+        stroke.current = new ShapeStroke(tile, gridParams(pattern, paintFrame(mesh).ext));
+      stroke.current.stamp(p.x, p.y, p.z, brush);
+      const slot = shapeOf.endsWith('~pat') ? ownSlot : maskSlot;
+      if (slot.pic) slot.pic.needsUpdate = true;
+      const now = performance.now();
+      if (now - lastCommit.current > LIVE_COMMIT_MS) {
+        lastCommit.current = now;
+        useMaskStore.getState().commit();
+      }
+      invalidate();
+      return;
+    }
+    const sh = shellOf();
     let target = store.ensure(textureId, erase ? 255 : 0, sh.dims);
     const fits =
       isVolume(target) &&
@@ -199,8 +231,7 @@ export function ModelMesh({ mesh }: { mesh: Float32Array }) {
       store.put(textureId, target);
       stroke.current = null;
     }
-    const brush = { radius, hardness: hardness / 100, opacity: opacity / 100, erase };
-    stroke.current ??= new PaintStroke(target, sh);
+    if (!(stroke.current instanceof PaintStroke)) stroke.current = new PaintStroke(target, sh);
     stroke.current.stamp(p.x, p.y, p.z, n.x, n.y, n.z, brush);
     const tex = useMaskStore.getState().masks[textureId];
     if (tex === target && maskTexture && fits) maskTexture.needsUpdate = true;

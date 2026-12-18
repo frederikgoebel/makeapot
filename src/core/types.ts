@@ -19,6 +19,8 @@ export type TextureType =
   | 'flow'
   | 'offset'
   | 'reduce'
+  /** cuts holes through the wall where its masks apply */
+  | 'cutout'
   /** a group of textures: its contents combine as a stack, then blend in with its own masks */
   | 'group';
 
@@ -38,6 +40,8 @@ export interface Mask {
   height: number;
   /** painted masks on the surface: voxel layers (a 3D box around the model, see paint.ts) */
   depth?: number;
+  /** a Grid mask pattern's painted shape (read through the grid, see grid.ts) */
+  tiles?: [number, number];
   data: Uint8Array;
 }
 
@@ -98,7 +102,12 @@ export interface TextureLayer {
   paintOnly?: boolean;
   /** painted influence; null/undefined = everywhere. Lives in the mask store, not persisted. */
   mask?: Mask | null;
+  /** a Grid mask pattern's painted shape (resolved from the mask store, like the pictures) */
+  maskShape?: Mask | null;
+  patternShape?: Mask | null;
 }
+
+export type GridShape = 'circles' | 'squares' | 'triangles' | 'painted';
 
 /** spiral: one continuous vase spiral; layered: closed rings; normal: every curve of every layer, with travel moves and retraction */
 export type PrintMode = 'spiral' | 'layered' | 'normal';
@@ -116,7 +125,13 @@ export type PatternKind =
   | 'checker'
   | 'gradient'
   | 'curvature'
-  | 'image';
+  | 'image'
+  /** shapes (or a painted shape) in rows and columns, see grid.ts */
+  | 'grid'
+  /** 1.3.0 shape grids (tilesU, tilesV): replaced by 'grid' */
+  | 'squares'
+  | 'circles'
+  | 'triangles';
 
 /** A procedural or image pattern that limits where a texture applies (multiplied with the painted mask). */
 /** A stop of a gradient: position along it and the mask strength there, both 0..1. */
@@ -145,9 +160,20 @@ export interface MaskPattern {
   invert: boolean;
   /** curvature: where it applies (convex = outward corners, concave = inward corners) */
   curvature?: 'convex' | 'concave' | 'either';
-  /** image (old saves): how many times it repeats around and in height; replaced by `place` */
+  /** 1.3.0 shape grids: tiles around and up (image, old saves: repeats, replaced by `place`) */
   tilesU: number;
   tilesV: number;
+  /** grid: shape, its size and the space around it (mm), every other row / column shifted (%) */
+  gridShape?: GridShape;
+  gridW?: number;
+  gridH?: number;
+  gridSpaceU?: number;
+  gridSpaceV?: number;
+  gridShiftRow?: number;
+  gridShiftCol?: number;
+  /** grid: the whole grid moved around (mm at the model's widest) and up (mm) */
+  gridOffsetU?: number;
+  gridOffsetV?: number;
   /** image: where the picture sits on the wall */
   place?: ImagePlacement;
   /**
@@ -157,7 +183,7 @@ export interface MaskPattern {
   stops?: GradientStop[];
 }
 
-export type InfillPattern = 'lines' | 'grid' | 'triangles' | 'gyroid';
+export type InfillPattern = 'lines' | 'grid' | 'triangles' | 'gyroid' | 'zigzag';
 
 export type TopCurves = 'closed' | 'open' | 'follow';
 
@@ -202,6 +228,8 @@ export interface SliceSettings {
   sampleMm?: number;
   seamAngle: number;
   topFinish: boolean;
+  /** across a cutout the nozzle follows the wall without clay: raised by the Z hop when on */
+  gapHop: boolean;
   /** objects whose top is not flat: closed curves (as sliced) or open lines on the outside */
   topCurves: TopCurves;
   /** faces whose normal is within this many degrees of vertical count as top surface (open lines) */
@@ -211,6 +239,8 @@ export interface SliceSettings {
   wallCount: number;
   infillDensity: number;
   infillPattern: InfillPattern;
+  /** zigzag infill: distance from the walls to the second wall the zigzag runs to (mm) */
+  infillZigzagWidth: number;
   infillAngle: number;
   /** Standard layers: solid top layers (count, fill pattern, line angle, spacing % of the width, printed above the model instead of in its last layers) */
   topLayers: number;
@@ -269,8 +299,11 @@ export const FEATURE_TOP = 3;
 export const FEATURE_INFILL = 4;
 /** going over the start of a closed loop again without clay, rising (seam blend) */
 export const FEATURE_WIPE = 5;
-/** moves that put down no clay: travel and the seam blend */
-export const isMove = (f: number): boolean => f === FEATURE_TRAVEL || f === FEATURE_WIPE;
+/** following the wall across a cutout without clay */
+export const FEATURE_GAP = 6;
+/** moves that put down no clay: travel, the seam blend and cutouts */
+export const isMove = (f: number): boolean =>
+  f === FEATURE_TRAVEL || f === FEATURE_WIPE || f === FEATURE_GAP;
 
 export interface ToolpathStats {
   lengthMm: number;

@@ -1,5 +1,6 @@
 import { deflateSync, inflateSync } from 'fflate';
 import type { Mask } from '../types';
+import { gridBox, type GridParams } from './grid';
 import { angleU, sampleMask } from './mask';
 
 /**
@@ -420,6 +421,17 @@ export class PaintStroke {
 
 /** Painted masks in files and the undo history: legacy unwrapped masks are 256 x 256 bytes. */
 export function encodeMask(m: Mask): Uint8Array {
+  if (m.tiles) {
+    const out = new Uint8Array(12 + m.data.length);
+    const dv = new DataView(out.buffer);
+    out.set([0x50, 0x54]); // "PT"
+    dv.setUint16(2, m.width, true);
+    dv.setUint16(4, m.height, true);
+    dv.setUint16(6, m.tiles[0], true);
+    dv.setUint16(8, m.tiles[1], true);
+    out.set(m.data, 12);
+    return out;
+  }
   if (!isVolume(m)) return m.data;
   const out = new Uint8Array(8 + m.data.length);
   const dv = new DataView(out.buffer);
@@ -433,8 +445,15 @@ export function encodeMask(m: Mask): Uint8Array {
 
 export function decodeMask(b: Uint8Array): Mask | null {
   if (b.length === 256 * 256) return { width: 256, height: 256, data: Uint8Array.from(b) };
-  if (b.length < 8 || b[0] !== 0x50 || b[1] !== 0x56) return null;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (b.length >= 12 && b[0] === 0x50 && b[1] === 0x54) {
+    const width = dv.getUint16(2, true);
+    const height = dv.getUint16(4, true);
+    const tiles: [number, number] = [dv.getUint16(6, true), dv.getUint16(8, true)];
+    if (b.length !== 12 + width * height) return null;
+    return { width, height, tiles, data: b.slice(12) };
+  }
+  if (b.length < 8 || b[0] !== 0x50 || b[1] !== 0x56) return null;
   const width = dv.getUint16(2, true);
   const height = dv.getUint16(4, true);
   const depth = dv.getUint16(6, true);
@@ -452,5 +471,60 @@ export function unpackMask(b: Uint8Array): Mask | null {
     return decodeMask(inflateSync(b));
   } catch {
     return null;
+  }
+}
+
+// ---- painting a grid's shape ----
+
+/**
+ * A brush stroke on a Grid pattern's painted shape: one shape, so what is painted in any tile
+ * shows in all of them. The brush is round on the surface (its size in the shape follows the
+ * shape's size there); strokes work as on the surface (strongest coverage within a stroke,
+ * strokes add up).
+ */
+export class ShapeStroke {
+  private readonly base = new Map<number, number>();
+  private readonly cover = new Map<number, number>();
+
+  constructor(
+    private readonly mask: Mask,
+    private readonly grid: GridParams,
+  ) {}
+
+  stamp(x: number, y: number, z: number, brush: PaintBrush): void {
+    const m = this.mask;
+    const g = this.grid;
+    const W = m.width;
+    const H = m.height;
+    const [bx, by] = gridBox(g, angleU(x, y), z);
+    // the shape's size here, mm
+    const sw = (g.fillU * 2 * Math.PI * Math.max(1e-3, Math.hypot(x, y))) / g.around;
+    const sh = g.fillV * g.pitch;
+    const cx = (bx + 0.5) * W;
+    const cy = (by + 0.5) * H;
+    const rx = (brush.radius / sw) * W;
+    const ry = (brush.radius / sh) * H;
+    const edge = Math.min(0.98, Math.max(0, brush.hardness));
+    for (let py = Math.max(0, Math.floor(cy - ry)); py <= Math.min(H - 1, Math.ceil(cy + ry)); py++)
+      for (
+        let px = Math.max(0, Math.floor(cx - rx));
+        px <= Math.min(W - 1, Math.ceil(cx + rx));
+        px++
+      ) {
+        const dx = (px + 0.5 - cx) / Math.max(rx, 1e-6);
+        const dy = (py + 0.5 - cy) / Math.max(ry, 1e-6);
+        const dist = Math.hypot(dx, dy);
+        if (dist >= 1) continue;
+        const idx = py * W + px;
+        const strength = (1 - smoothstep(edge, 1, dist)) * brush.opacity;
+        if (strength <= (this.cover.get(idx) ?? 0)) continue;
+        this.cover.set(idx, strength);
+        let b = this.base.get(idx);
+        if (b === undefined) this.base.set(idx, (b = m.data[idx]));
+        m.data[idx] = Math.min(
+          255,
+          Math.max(0, Math.round(b + (brush.erase ? -255 : 255) * strength)),
+        );
+      }
   }
 }
